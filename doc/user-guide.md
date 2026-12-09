@@ -192,6 +192,7 @@ Total Requested MEM: 40GB
 - `MEM_REQ` 取自 LSF 的 `memlimit` 或 `rusage[mem=...]`。其含义是每槽还是整作业，取决于集群的 `RESOURCE_RESERVE_PER_SLOT` 配置。
 - `MEM_USED` 是作业当前常驻内存使用量。
 - 只显示当前用户的未完成作业；`PEND` 作业的 `CPU_USED` / `MEM_USED` 显示为 `-`。
+- 当前版本不显示 I/O。LSF 的 `bjobs` 不提供单作业 I/O 统计；如需 I/O，需要在执行节点上用 `pidstat -d` 或 `/proc/<pid>/io` 采集，并要求提交节点能 SSH 到执行节点。该扩展当前未实现。
 
 ## 6. 工程目录与日志
 
