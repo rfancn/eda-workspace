@@ -149,6 +149,14 @@ assert_contains "Log not found" "$missing_out" "eda-log: missing log message"
 version=$(cat "$ROOT/lib/eda/version")
 info_out=$(EDA_ROOT="$ROOT" PATH=/usr/bin:/bin "$ROOT/bin/eda-info")
 assert_contains "EDA_VERSION    : $version" "$info_out" "eda-info: version"
+assert_contains "EDA_CONFIG" "$info_out" "eda-info: config path"
+assert_contains "SOFTWARE_ROOT" "$info_out" "eda-info: software root"
+
+help_out=$("$ROOT/bin/eda-help")
+assert_contains "eda-resources" "$help_out" "eda-help: eda-resources"
+assert_contains "eda-apps" "$help_out" "eda-help: eda-apps"
+assert_contains "eda-submit" "$help_out" "eda-help: eda-submit"
+assert_contains "eda-log -d" "$help_out" "eda-help: eda-log -d"
 
 # 11. profile.d 幂等性
 profile_out=$(MODULEPATH=/existing/modulefiles PATH=/usr/bin:/bin sh -c '. "$1/etc/profile.d/eda.sh"; . "$1/etc/profile.d/eda.sh"; printf "%s|%s" "$MODULEPATH" "$PATH"' sh "$ROOT")

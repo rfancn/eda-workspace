@@ -6,12 +6,16 @@ EDA Job Environment
 
 Environment:
   module avail
+  module avail cadence synopsys
   module load cadence/spectre/23.1
   eda-info
+  eda-resources
+  eda-apps
 
 Job Submission:
   eda-run spectre input.scs
   eda-run -n 16 spectre input.scs
+  eda-submit run_simulation.sh
 
 Interactive:
   eda-interactive
@@ -21,6 +25,7 @@ Job Management:
   eda-jobs
   eda-log JOBID
   eda-log -f JOBID
+  eda-log -d DIR JOBID
   eda-cancel JOBID
   eda-history
 
