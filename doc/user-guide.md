@@ -131,6 +131,9 @@ eda-log -f 12345
 # 查看已结束作业的日志文件
 eda-log 12345
 
+# 指定日志目录
+eda-log -d /path/to/logs 12345
+
 # 取消一个或多个作业
 eda-cancel 12345
 eda-cancel 12345 12346 12347
@@ -315,7 +318,7 @@ echo "$MODULEPATH"
 
 ### 找不到日志
 
-`eda-log` 默认在当前目录的 `logs/` 下查找 `*.<JOBID>.out`。如果提交时使用了 `-o`，请进入对应目录或用 `-o` 指定相同目录。
+`eda-log` 默认在当前目录的 `logs/` 下查找 `*.<JOBID>.out`。如果提交时使用了 `-o`，请进入对应目录，或用 `eda-log -d DIR JOBID` 指定日志目录，或设置相同的 `EDA_LOG_DIR`。
 
 ### 想确认实际提交参数
 

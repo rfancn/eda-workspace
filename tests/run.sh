@@ -133,12 +133,24 @@ cancel_rc=$?
 assert_eq "2" "$cancel_rc" "eda-cancel: invalid id exit code"
 assert_contains "Invalid JOBID" "$cancel_out" "eda-cancel: invalid id message"
 
-# 9. eda-info 版本
+# 9. eda-log 日志目录
+mkdir -p "$TMP_ROOT/logtest"
+printf 'hello-log\n' > "$TMP_ROOT/logtest/job.12345.out"
+log_out=$(EDA_ROOT="$ROOT" PATH=/usr/bin:/bin "$ROOT/bin/eda-log" -d "$TMP_ROOT/logtest" 12345)
+assert_eq "hello-log" "$log_out" "eda-log: -d log dir"
+log_out2=$(EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/logtest" PATH=/usr/bin:/bin "$ROOT/bin/eda-log" 12345)
+assert_eq "hello-log" "$log_out2" "eda-log: EDA_LOG_DIR"
+missing_out=$(EDA_ROOT="$ROOT" PATH=/usr/bin:/bin "$ROOT/bin/eda-log" -d "$TMP_ROOT/logtest" 99999 2>&1)
+missing_rc=$?
+assert_eq "1" "$missing_rc" "eda-log: missing log exit code"
+assert_contains "Log not found" "$missing_out" "eda-log: missing log message"
+
+# 10. eda-info 版本
 version=$(cat "$ROOT/lib/eda/version")
 info_out=$(EDA_ROOT="$ROOT" PATH=/usr/bin:/bin "$ROOT/bin/eda-info")
 assert_contains "EDA_VERSION    : $version" "$info_out" "eda-info: version"
 
-# 10. profile.d 幂等性
+# 11. profile.d 幂等性
 profile_out=$(MODULEPATH=/existing/modulefiles PATH=/usr/bin:/bin sh -c '. "$1/etc/profile.d/eda.sh"; . "$1/etc/profile.d/eda.sh"; printf "%s|%s" "$MODULEPATH" "$PATH"' sh "$ROOT")
 assert_eq "/shared/eda/modulefiles:/existing/modulefiles|/shared/eda/bin:/usr/bin:/bin" "$profile_out" "profile.d: sh idempotent"
 
@@ -156,7 +168,7 @@ else
     echo "SKIP: csh not found"
 fi
 
-# 11. install.sh --dry-run
+# 12. install.sh --dry-run
 install_out=$("$ROOT/install.sh" --dry-run --prefix "$TMP_ROOT/install-prefix")
 assert_contains "DRY-RUN: mkdir -p $TMP_ROOT/install-prefix" "$install_out" "install.sh: dry-run"
 assert_contains "安装完成" "$install_out" "install.sh: completion message"
