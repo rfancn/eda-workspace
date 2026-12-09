@@ -200,6 +200,17 @@ EDA_DEFAULT_NCPU=${EDA_DEFAULT_NCPU:-16}
 eda-run -n 32 spectre input.scs
 ```
 
+应用策略变量的语义：
+
+| 变量 | 作用 | 是否直接参与提交 |
+| --- | --- | --- |
+| `EDA_LSF_APP` | 默认 LSF Application Profile | 是，`eda-run` / `eda-submit` 使用 |
+| `EDA_DEFAULT_NCPU` | 默认 CPU 数量 | 是，`eda-run` / `eda-interactive` 使用 |
+| `EDA_DEFAULT_MEM` | 默认内存提示 | 否，仅用于 `eda-resources` / `eda-info` 显示；实际内存由 LSF Application Profile 管理 |
+| `EDA_JOB_TYPE` | `batch` 或 `gui` | 是，`gui` 时 `eda-run` / `eda-submit` 拒绝提交 |
+
+`eda-jobtop` 的 `MEM_REQ` 是 LSF 报告的内存请求值，不是实际使用量；其每槽/整作业语义取决于 `RESOURCE_RESERVE_PER_SLOT`。
+
 Virtuoso 和 Verdi 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由 `etc/apps.d/virtuoso.conf` 和 `etc/apps.d/verdi.conf` 提供。`eda-run` 和 `eda-submit` 会在 `EDA_JOB_TYPE=gui` 时拒绝提交，避免误把 GUI 应用送进批处理队列；确需覆盖时可设置 `EDA_JOB_TYPE=batch`。不要因为加载了 Modulefile 就把所有软件启动命令自动改成 `bsub`。
 
 ### 4.2 新增软件版本或应用

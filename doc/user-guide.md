@@ -255,6 +255,8 @@ Job Type        : batch
 
 这些默认值来自 `etc/eda.conf` 和 `etc/apps.d`；用户可以用环境变量或命令行参数覆盖。
 
+`Default Memory` 只是提示值，不参与提交；实际内存由 LSF Application Profile 管理。
+
 ## 8. 提交已有作业脚本
 
 如果任务需要提前准备 Shell 脚本，可以使用：
