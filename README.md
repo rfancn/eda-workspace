@@ -146,6 +146,8 @@ sh tests/run.sh
 shellcheck bin/* lib/eda/*.sh etc/profile.d/eda.sh install.sh tests/run.sh
 ```
 
+可选：安装 pre-commit 后运行 `pre-commit install`，提交时自动执行 shellcheck 和测试。
+
 ## 许可证
 
 [MIT](LICENSE)
