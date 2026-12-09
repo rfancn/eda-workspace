@@ -382,3 +382,23 @@ chmod -R g-w /shared/eda
 - 队列权限、License 数量和最大资源限制最终由 LSF Queue / Resource Limits 控制。
 - 不要将 Virtuoso、Verdi 等 GUI 启动命令自动包装成 `bsub`，避免破坏 EDA 软件之间的调用关系。
 - 用户环境与管理员策略保持分离：软件路径和版本由 Modulefiles 管理，内存和 License 由 LSF 策略管理。
+
+### 8.1 日志保留与清理
+
+项目日志默认写在工程目录的 `logs/` 下，本项目不自动轮转或删除日志。建议由管理员制定保留策略，例如：
+
+- 保留最近 30 天的日志，超期归档或删除。
+- 先在工程目录内用 `find` 检查，确认后再删除：
+
+  ```sh
+  find /shared/workspace/<user>/<project>/logs -type f -mtime +30 -print
+  find /shared/workspace/<user>/<project>/logs -type f -mtime +30 -delete
+  ```
+
+- 归档示例：
+
+  ```sh
+  tar -czf logs-$(date +%Y%m%d).tar.gz logs/
+  ```
+
+注意：不要在没有确认的情况下对 `/shared/workspace` 全量执行 `-delete`；不同项目可能有不同的保留要求。`eda-log` 和 `eda-jobtop` 只负责查看，不负责清理日志。
