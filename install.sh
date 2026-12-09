@@ -1,0 +1,189 @@
+#!/bin/sh
+
+# EDA Workspace 安装脚本
+# 用法: ./install.sh [--prefix DIR] [--dry-run] [--with-profile] [--force]
+
+set -u
+
+PREFIX=/shared/eda
+DRY_RUN=0
+WITH_PROFILE=0
+FORCE=0
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
+
+usage() {
+    cat <<EOF
+Usage: $0 [options]
+
+Options:
+  --prefix DIR      安装目录（默认 /shared/eda）
+  --dry-run         只显示操作，不实际写入
+  --with-profile    安装 /etc/profile.d/eda.sh 和 eda.csh loader（需要 root）
+  --force           覆盖已有 etc/eda.conf 和 apps.d 配置
+  -h, --help        显示帮助
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --prefix)
+            [ $# -ge 2 ] || { usage >&2; exit 2; }
+            PREFIX=$2
+            shift 2
+            ;;
+        --dry-run)
+            DRY_RUN=1
+            shift
+            ;;
+        --with-profile)
+            WITH_PROFILE=1
+            shift
+            ;;
+        --force)
+            FORCE=1
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+case "$PREFIX" in
+    ''|/)
+        echo "ERROR: Invalid prefix: $PREFIX" >&2
+        exit 2
+        ;;
+esac
+
+if [ "$WITH_PROFILE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
+    echo "ERROR: --with-profile requires root." >&2
+    exit 1
+fi
+
+run() {
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "DRY-RUN: $*"
+    else
+        "$@"
+    fi
+}
+
+copy_file() {
+    src=$1
+    dst=$2
+    override=$3
+
+    if [ -e "$dst" ] && [ "$override" -ne 1 ] && [ "$FORCE" -ne 1 ]; then
+        echo "保留已有文件: $dst"
+        return 0
+    fi
+
+    echo "安装: $dst"
+    run mkdir -p "$(dirname "$dst")"
+    run cp -a "$src" "$dst"
+}
+
+if [ "$SCRIPT_DIR" != "$PREFIX" ]; then
+    run mkdir -p "$PREFIX"
+
+    for dir in bin lib modulefiles doc; do
+        if [ ! -d "$SCRIPT_DIR/$dir" ]; then
+            echo "ERROR: Missing source directory: $SCRIPT_DIR/$dir" >&2
+            exit 1
+        fi
+        echo "安装目录: $PREFIX/$dir"
+        run cp -a "$SCRIPT_DIR/$dir" "$PREFIX/"
+    done
+
+    if [ -d "$SCRIPT_DIR/tests" ]; then
+        echo "安装目录: $PREFIX/tests"
+        run cp -a "$SCRIPT_DIR/tests" "$PREFIX/"
+    fi
+
+    # 全局和应用配置：默认保留已有文件
+    copy_file "$SCRIPT_DIR/etc/eda.conf" "$PREFIX/etc/eda.conf" 0
+    for f in "$SCRIPT_DIR"/etc/apps.d/*.conf; do
+        [ -e "$f" ] || continue
+        copy_file "$f" "$PREFIX/etc/apps.d/$(basename "$f")" 0
+    done
+
+    # profile.d 属于代码，始终更新
+    for f in "$SCRIPT_DIR"/etc/profile.d/*; do
+        [ -e "$f" ] || continue
+        copy_file "$f" "$PREFIX/etc/profile.d/$(basename "$f")" 1
+    done
+
+    copy_file "$SCRIPT_DIR/install.sh" "$PREFIX/install.sh" 1
+else
+    echo "安装目录与源目录相同，跳过复制。"
+fi
+
+if [ "$DRY_RUN" -eq 0 ]; then
+    for f in "$PREFIX"/bin/*; do
+        [ -e "$f" ] && chmod 755 "$f"
+    done
+    for f in "$PREFIX"/lib/eda/* "$PREFIX"/etc/eda.conf "$PREFIX"/etc/apps.d/*.conf "$PREFIX"/etc/profile.d/*; do
+        [ -e "$f" ] && chmod 644 "$f"
+    done
+    if [ -d "$PREFIX/modulefiles" ]; then
+        find "$PREFIX/modulefiles" -type f -exec chmod 644 {} \;
+    fi
+    [ -e "$PREFIX/install.sh" ] && chmod 755 "$PREFIX/install.sh"
+fi
+
+if [ "$WITH_PROFILE" -eq 1 ]; then
+    echo "安装 /etc/profile.d loader"
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "DRY-RUN: write /etc/profile.d/eda.sh"
+        echo "DRY-RUN: write /etc/profile.d/eda.csh"
+    else
+        cat > /etc/profile.d/eda.sh <<EOF
+#!/bin/sh
+if [ -r "$PREFIX/etc/profile.d/eda.sh" ]; then
+    . "$PREFIX/etc/profile.d/eda.sh"
+fi
+EOF
+        cat > /etc/profile.d/eda.csh <<EOF
+if ( -r "$PREFIX/etc/profile.d/eda.csh" ) then
+    source "$PREFIX/etc/profile.d/eda.csh"
+endif
+EOF
+        chmod 644 /etc/profile.d/eda.sh /etc/profile.d/eda.csh
+    fi
+fi
+
+if [ "$DRY_RUN" -eq 0 ]; then
+    failed=0
+    for f in "$PREFIX"/bin/*; do
+        [ -e "$f" ] || continue
+        sh -n "$f" || failed=1
+    done
+    if [ "$failed" -ne 0 ]; then
+        echo "ERROR: Shell syntax check failed." >&2
+        exit 1
+    fi
+fi
+
+echo
+echo "安装完成: $PREFIX"
+echo "下一步:"
+echo "  1. 按站点规定初始化 LSF 环境"
+if [ "$WITH_PROFILE" -eq 0 ]; then
+    echo "  2. 在 /etc/profile.d/eda.sh 中 source $PREFIX/etc/profile.d/eda.sh"
+    echo "     C Shell 在 /etc/csh.cshrc 中 source $PREFIX/etc/profile.d/eda.csh"
+else
+    echo "  2. C Shell 请确认 /etc/csh.cshrc 会 source /etc/profile.d/eda.csh"
+fi
+echo "  3. 验证: module avail cadence synopsys"
+
+if [ "$DRY_RUN" -eq 0 ]; then
+    command -v module >/dev/null 2>&1 || echo "WARNING: module command not found."
+    command -v bsub >/dev/null 2>&1 || echo "WARNING: bsub not found; initialize LSF before use."
+fi

@@ -37,7 +37,24 @@ export EDA_SOFTWARE_ROOT=/shared/eda/software
 
 ## 2. 部署步骤
 
-将仓库内容同步到 `/shared/eda`：
+推荐使用安装脚本：
+
+```sh
+sudo ./install.sh --prefix /shared/eda --with-profile
+```
+
+常用选项：
+
+| 选项 | 作用 |
+| --- | --- |
+| `--prefix DIR` | 安装目录，默认 `/shared/eda` |
+| `--dry-run` | 只显示操作，不实际写入 |
+| `--with-profile` | 安装 `/etc/profile.d/eda.sh` 和 `eda.csh` loader（需要 root） |
+| `--force` | 覆盖已有的 `etc/eda.conf` 和 `apps.d` 配置 |
+
+默认会保留已有的 `etc/eda.conf` 和 `etc/apps.d/*.conf`，避免升级时覆盖站点配置。
+
+也可以手动部署：
 
 ```sh
 cp -a bin lib etc modulefiles doc /shared/eda/
