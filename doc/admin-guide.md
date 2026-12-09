@@ -244,6 +244,7 @@ bapp -l spectre
 
 - `mem=2000` 只是示例，实际语义取决于 `RESOURCE_RESERVE_PER_SLOT`、资源单位和队列配置。
 - `-app` 不会自动分配 CPU，CPU 数量仍需通过 `-n` 或集群默认策略控制。
+- `eda-run` / `eda-interactive` 不直接接受 `-m/--mem`；内存需求统一由 Application Profile 的 `RES_REQ` 和队列策略管理。
 
 ### 5.1 eda-jobtop 的资源字段
 

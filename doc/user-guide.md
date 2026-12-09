@@ -91,6 +91,7 @@ eda-run --dry-run spectre input.scs
 - 未指定作业名时，使用命令的 basename 作为作业名。
 - 默认 CPU、LSF Profile、日志目录等来自 `etc/eda.conf` 和 `etc/apps.d`，修改后对下一次命令生效，不需要重新 `module load`。
 - Virtuoso、Verdi 等 GUI 应用（`EDA_JOB_TYPE=gui`）不能通过 `eda-run` / `eda-submit` 提交；请使用 ETX 会话。确需批处理时，可显式设置 `EDA_JOB_TYPE=batch` 覆盖。
+- `eda-run` 不提供 `-m/--mem` 参数。内存需求由 LSF Application Profile 的 `RES_REQ` 统一管理；如需一次性调整，请直接使用 `bsub -R "rusage[mem=...]"` 或联系管理员增加 Profile。
 
 ## 4. 交互式计算
 
@@ -112,6 +113,8 @@ eda-interactive -n 8
 ```
 
 `eda-interactive` 只是申请一个交互式 Shell，不等于 ETX 图形桌面。Virtuoso、Verdi 等 GUI 应用应继续通过 ETX 会话机制启动。
+
+`eda-interactive` 不提供 `-m/--mem` 参数。交互式作业的内存需求由 LSF Application Profile 和交互式队列策略管理。
 
 ## 5. 查看与管理作业
 
