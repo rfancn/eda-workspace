@@ -13,6 +13,13 @@ fi
 
 APP=${EDA_LSF_APP:-generic}
 
+case "$APP" in
+    ''|*[!A-Za-z0-9._-]*)
+        echo "ERROR: Invalid application profile: $APP" >&2
+        exit 2
+        ;;
+esac
+
 if [ $# -lt 1 ]; then
     echo "Usage: eda-submit JOB_SCRIPT [bsub options...]"
     exit 2

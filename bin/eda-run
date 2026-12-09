@@ -109,6 +109,37 @@ if [ "$NCPU" -lt 1 ]; then
     exit 2
 fi
 
+# 校验 Application Profile
+case "$APP" in
+    ''|*[!A-Za-z0-9._-]*)
+        echo "ERROR: Invalid application profile: $APP" >&2
+        exit 2
+        ;;
+esac
+
+# 校验队列
+if [ -n "$QUEUE" ]; then
+    case "$QUEUE" in
+        *[!A-Za-z0-9._-]*)
+            echo "ERROR: Invalid queue name: $QUEUE" >&2
+            exit 2
+            ;;
+    esac
+fi
+
+# 作业名称
+if [ -z "$JOB_NAME" ]; then
+    JOB_NAME=$(basename "$1")
+fi
+
+case "$JOB_NAME" in
+    ''|*[!A-Za-z0-9._-]*|-*)
+        echo "ERROR: Invalid job name: $JOB_NAME" >&2
+        echo "Use only letters, digits, dot, underscore, and hyphen; must not start with '-'." >&2
+        exit 2
+        ;;
+esac
+
 # 校验 LSF 环境
 eda_require_lsf bsub
 
@@ -117,9 +148,9 @@ if [ ! -d "$LOG_DIR" ]; then
     mkdir -p "$LOG_DIR" || exit 1
 fi
 
-# 作业名称
-if [ -z "$JOB_NAME" ]; then
-    JOB_NAME=$(basename "$1")
+if [ ! -w "$LOG_DIR" ]; then
+    echo "ERROR: Log directory is not writable: $LOG_DIR" >&2
+    exit 1
 fi
 
 # 组装 LSF 命令

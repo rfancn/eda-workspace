@@ -50,6 +50,20 @@ eda_is_uint "$NCPU" || {
 
 [ "$NCPU" -ge 1 ] || exit 2
 
+case "$APP" in
+    ''|*[!A-Za-z0-9._-]*)
+        echo "Invalid application profile: $APP" >&2
+        exit 2
+        ;;
+esac
+
+case "$QUEUE" in
+    ''|*[!A-Za-z0-9._-]*)
+        echo "Invalid queue name: $QUEUE" >&2
+        exit 2
+        ;;
+esac
+
 eda_require_lsf bsub
 
 exec bsub \
