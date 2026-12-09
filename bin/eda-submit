@@ -1,0 +1,22 @@
+#!/bin/sh
+
+APP=${EDA_LSF_APP:-generic}
+
+if [ $# -lt 1 ]; then
+    echo "Usage: eda-submit JOB_SCRIPT [bsub options...]"
+    exit 2
+fi
+
+SCRIPT=$1
+shift
+
+if [ ! -f "$SCRIPT" ]; then
+    echo "ERROR: Script not found: $SCRIPT"
+    exit 1
+fi
+
+exec bsub \
+    -app "$APP" \
+    -cwd "$PWD" \
+    "$@" \
+    < "$SCRIPT"

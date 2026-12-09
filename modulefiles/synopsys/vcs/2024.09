@@ -1,0 +1,28 @@
+#%Module1.0
+
+proc ModulesHelp { } {
+    puts stderr "Synopsys VCS 2024.09"
+}
+
+module-whatis "Synopsys VCS 2024.09"
+
+module load lsf/10.1
+
+# 软件安装根目录（优先使用环境变量）
+if { [info exists ::env(EDA_SOFTWARE_ROOT)] } {
+    set eda_sw $::env(EDA_SOFTWARE_ROOT)
+} else {
+    set eda_sw /shared/eda/software
+}
+
+setenv SYNOPSYS_HOME $eda_sw/synopsys
+
+prepend-path PATH $eda_sw/synopsys/vcs/2024.09/bin
+
+setenv EDA_APP vcs
+setenv EDA_LSF_APP vcs
+
+setenv EDA_DEFAULT_NCPU 8
+setenv EDA_DEFAULT_MEM 16G
+
+setenv EDA_JOB_TYPE batch

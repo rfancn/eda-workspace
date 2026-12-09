@@ -1,0 +1,7 @@
+#!/bin/sh
+
+echo "EDA Application : ${EDA_APP:-Not loaded}"
+echo "LSF Profile     : ${EDA_LSF_APP:-Not configured}"
+echo "Default CPU     : ${EDA_DEFAULT_NCPU:-Not configured}"
+echo "Default Memory  : ${EDA_DEFAULT_MEM:-Managed by LSF}"
+echo "Job Type        : ${EDA_JOB_TYPE:-Not configured}"

@@ -1,0 +1,306 @@
+#!/bin/sh
+
+# 实时查看当前用户的 LSF 作业资源使用情况
+# CPU_USED 通过两次 cpu_used 采样计算，785% 表示约使用 7.85 个 CPU 核心
+
+INTERVAL=2
+COUNT=1
+COUNT_SET=0
+FOLLOW=0
+JOBID=""
+
+# eresreq 放在最后一列，避免资源表达式中的空格影响解析
+FORMAT_FULL="jobid job_name user stat exec_host nreq_slot cpu_used mem:12:G memlimit:12:G run_time eresreq delimiter='^'"
+FORMAT_BASIC="jobid job_name user stat exec_host nreq_slot cpu_used mem:12:G memlimit:12:G run_time delimiter='^'"
+
+usage() {
+    cat <<EOF
+Usage:
+  eda-jobtop [options] [JOBID]
+
+Options:
+  -i, --interval SEC   Sampling interval in seconds (default: 2)
+  -n, --count N        Number of refreshes (default: 1)
+  -f, --follow         Continuous refresh, like top
+  -h, --help           Show help
+
+Examples:
+  eda-jobtop
+  eda-jobtop 12345
+  eda-jobtop -f
+  eda-jobtop -i 5 -n 3
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -i|--interval)
+            [ $# -ge 2 ] || { usage >&2; exit 2; }
+            INTERVAL=$2
+            shift 2
+            ;;
+        -n|--count)
+            [ $# -ge 2 ] || { usage >&2; exit 2; }
+            COUNT=$2
+            COUNT_SET=1
+            shift 2
+            ;;
+        -f|--follow)
+            FOLLOW=1
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        -*)
+            echo "Unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+        *)
+            if [ -n "$JOBID" ]; then
+                echo "Only one JOBID can be specified." >&2
+                exit 2
+            fi
+            JOBID=$1
+            shift
+            ;;
+    esac
+done
+
+case "$INTERVAL" in
+    ''|*[!0-9]*)
+        echo "Invalid interval: $INTERVAL" >&2
+        exit 2
+        ;;
+esac
+
+if [ "$INTERVAL" -lt 1 ]; then
+    echo "Interval must be >= 1" >&2
+    exit 2
+fi
+
+case "$COUNT" in
+    ''|*[!0-9]*)
+        echo "Invalid count: $COUNT" >&2
+        exit 2
+        ;;
+esac
+
+if [ "$COUNT_SET" -eq 1 ] && [ "$COUNT" -lt 1 ]; then
+    echo "Count must be >= 1" >&2
+    exit 2
+fi
+
+if [ "$FOLLOW" -eq 1 ] && [ "$COUNT_SET" -eq 0 ]; then
+    COUNT=0
+fi
+
+if ! command -v bjobs >/dev/null 2>&1; then
+    echo "ERROR: LSF is not loaded." >&2
+    echo "Run: module load lsf/10.1" >&2
+    exit 1
+fi
+
+# 采集一次作业快照；eresreq 字段不可用时回退到基础字段
+collect_sample() {
+    if [ -n "$JOBID" ]; then
+        bjobs -noheader -o "$FORMAT_FULL" "$JOBID" 2>/dev/null && return 0
+        bjobs -noheader -o "$FORMAT_BASIC" "$JOBID" 2>/dev/null
+    else
+        bjobs -u "$USER" -noheader -o "$FORMAT_FULL" 2>/dev/null && return 0
+        bjobs -u "$USER" -noheader -o "$FORMAT_BASIC" 2>/dev/null
+    fi
+}
+
+PREV_FILE=$(mktemp "${TMPDIR:-/tmp}/eda-jobtop.prev.XXXXXX") || exit 1
+CURR_FILE=$(mktemp "${TMPDIR:-/tmp}/eda-jobtop.curr.XXXXXX") || exit 1
+cleanup() {
+    rm -f "$PREV_FILE" "$CURR_FILE"
+}
+trap cleanup 0
+trap 'cleanup; exit 130' 1 2 15
+
+print_header() {
+    echo "EDA Job Resource Monitor"
+    echo "User: $USER"
+    echo
+    printf "%-7s %-20s %-10s %-6s %-16s %8s %9s %8s %10s %10s\n" \
+        JOBID JOB_NAME USER STAT HOST CPU_REQ CPU_USED MEM_REQ MEM_USED ELAPSED
+}
+
+render() {
+    printf '%s\n' "$1" > "$PREV_FILE"
+    printf '%s\n' "$2" > "$CURR_FILE"
+
+    awk -F'^' -v interval="$3" '
+    function trim(v) {
+        gsub(/^[ \t]+/, "", v)
+        gsub(/[ \t]+$/, "", v)
+        return v
+    }
+
+    # 将 LSF 时间值转换为秒，兼容纯秒数和 HH:MM:SS
+    function to_seconds(v,   a) {
+        v = trim(v)
+        if (v == "" || v == "-") return -1
+        if (v ~ /^[0-9]+:[0-9][0-9]:[0-9][0-9]$/) {
+            split(v, a, ":")
+            return a[1] * 3600 + a[2] * 60 + a[3]
+        }
+        if (v ~ /^[0-9]+:[0-9][0-9]$/) {
+            split(v, a, ":")
+            return a[1] * 60 + a[2]
+        }
+        return v + 0
+    }
+
+    # 将 LSF 内存值转换为 MB；无单位时按 MB 处理
+    # LSF 的单位换算按十进制处理，例如 10M 显示为 0.01G
+    function to_mb(v,   n, u) {
+        v = trim(v)
+        if (v == "" || v == "-") return -1
+        if (!match(v, /[0-9]+(\.[0-9]+)?/)) return -1
+        n = substr(v, RSTART, RLENGTH) + 0
+        u = substr(v, RSTART + RLENGTH)
+        gsub(/bytes|B|b/, "", u)
+        u = toupper(substr(u, 1, 1))
+        if (u == "K") return n / 1000
+        if (u == "M") return n
+        if (u == "G") return n * 1000
+        if (u == "T") return n * 1000 * 1000
+        if (u == "P") return n * 1000 * 1000 * 1000
+        return n
+    }
+
+    function fmt_mb(mb,   g) {
+        if (mb < 0) return "-"
+        if (mb >= 1000) {
+            g = mb / 1000
+            if (g >= 100 || g == int(g)) return sprintf("%.0fGB", g)
+            return sprintf("%.1fGB", g)
+        }
+        return sprintf("%.0fMB", mb)
+    }
+
+    # 优先使用 memlimit，否则从 eresreq 的 rusage[mem=...] 提取
+    function req_mb(memlim, eres,   v) {
+        v = to_mb(memlim)
+        if (v > 0) return v
+        eres = trim(eres)
+        if (eres != "" && eres != "-" && match(eres, /mem=[0-9]+(\.[0-9]+)?[KMGTPE]?/)) {
+            v = to_mb(substr(eres, RSTART + 4, RLENGTH - 4))
+            if (v > 0) return v
+        }
+        return -1
+    }
+
+    function fmt_elapsed(s,   d, h, m, sec) {
+        if (s < 0) return "-"
+        s = int(s)
+        d = int(s / 86400); s = s % 86400
+        h = int(s / 3600); s = s % 3600
+        m = int(s / 60); sec = s % 60
+        if (d > 0) return sprintf("%d-%02d:%02d:%02d", d, h, m, sec)
+        return sprintf("%02d:%02d:%02d", h, m, sec)
+    }
+
+    FNR == NR {
+        if ($1 ~ /^[0-9]+$/) {
+            prev_cpu[$1] = to_seconds($7)
+        }
+        next
+    }
+
+    $1 ~ /^[0-9]+$/ {
+        jobid = $1
+        name = $2
+        user = $3
+        stat = $4
+        host = trim($5); if (host == "") host = "-"
+        creq = trim($6); if (creq == "") creq = "-"
+        cpu = to_seconds($7)
+        runtime = to_seconds($10)
+        cpus = "-"
+
+        if (stat == "RUN" && (jobid in prev_cpu) && cpu >= 0 && prev_cpu[jobid] >= 0) {
+            dc = cpu - prev_cpu[jobid]
+            if (interval > 0) {
+                pct = dc / interval * 100
+                if (pct < 0) pct = 0
+                cpus = sprintf("%d%%", pct + 0.5)
+            }
+        }
+
+        mem_used = to_mb($8)
+        mem_req = req_mb($9, $11)
+        elapsed = (stat == "RUN" && runtime >= 0) ? fmt_elapsed(runtime) : "-"
+
+        printf "%-7s %-20.20s %-10.10s %-6s %-16.16s %8s %9s %8s %10s %10s\n", \
+            jobid, name, user, stat, host, creq, cpus, fmt_mb(mem_req), fmt_mb(mem_used), elapsed
+
+        if (stat == "RUN") {
+            nrun++
+            if (creq ~ /[0-9]+/) total_cpu += creq + 0
+            if (mem_req > 0) total_mem += mem_req
+        }
+        nrows++
+    }
+
+    END {
+        if (nrows == 0) {
+            print "No unfinished jobs."
+            exit 0
+        }
+        print ""
+        printf "Total Running Jobs: %d\n", nrun
+        printf "Total Requested CPU: %d\n", total_cpu
+        printf "Total Requested MEM: %s\n", (total_mem > 0 ? fmt_mb(total_mem) : "0GB")
+    }
+    ' "$PREV_FILE" "$CURR_FILE"
+}
+
+prev=$(collect_sample) || {
+    if [ -n "$JOBID" ]; then
+        echo "ERROR: Failed to query job $JOBID." >&2
+    else
+        echo "ERROR: Failed to query jobs with bjobs -o." >&2
+        echo "Check that your LSF version supports the required -o fields." >&2
+    fi
+    exit 1
+}
+prev_time=$(date +%s)
+
+frame=0
+while :; do
+    sleep "$INTERVAL"
+    curr=$(collect_sample) || {
+        if [ -n "$JOBID" ]; then
+            echo "ERROR: Failed to query job $JOBID." >&2
+        else
+            echo "ERROR: Failed to query jobs with bjobs -o." >&2
+            echo "Check that your LSF version supports the required -o fields." >&2
+        fi
+        exit 1
+    }
+    curr_time=$(date +%s)
+
+    delta=$((curr_time - prev_time))
+    [ "$delta" -ge 1 ] || delta=1
+
+    if [ "$FOLLOW" -eq 1 ] && [ -t 1 ]; then
+        printf '\033[2J\033[H'
+    fi
+
+    print_header
+    render "$prev" "$curr" "$delta"
+
+    frame=$((frame + 1))
+    if [ "$COUNT" -gt 0 ] && [ "$frame" -ge "$COUNT" ]; then
+        break
+    fi
+
+    prev=$curr
+    prev_time=$curr_time
+done

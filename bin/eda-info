@@ -1,0 +1,34 @@
+#!/bin/sh
+
+echo "=================================="
+echo "EDA Environment"
+echo "=================================="
+
+echo "EDA_ROOT       : ${EDA_ROOT:-Not set}"
+echo "EDA_APP        : ${EDA_APP:-Not set}"
+echo "LSF_APP        : ${EDA_LSF_APP:-Not set}"
+echo "DEFAULT_CPU    : ${EDA_DEFAULT_NCPU:-Not set}"
+echo "DEFAULT_MEMORY : ${EDA_DEFAULT_MEM:-Not set}"
+echo "JOB_TYPE       : ${EDA_JOB_TYPE:-Not set}"
+echo "LOG_DIR        : ${EDA_LOG_DIR:-logs}"
+
+echo
+echo "=================================="
+echo "LSF Environment"
+echo "=================================="
+
+if command -v bsub >/dev/null 2>&1; then
+    command -v bsub
+    lsid
+else
+    echo "LSF is not loaded."
+fi
+
+echo
+echo "=================================="
+echo "EDA Modules"
+echo "=================================="
+
+if command -v module >/dev/null 2>&1; then
+    module list
+fi

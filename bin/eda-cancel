@@ -1,0 +1,17 @@
+#!/bin/sh
+
+if [ $# -eq 0 ]; then
+    echo "Usage: eda-cancel JOBID [JOBID...]"
+    exit 2
+fi
+
+for id in "$@"; do
+    case "$id" in
+        ''|*[!0-9]*)
+            echo "Invalid JOBID: $id" >&2
+            exit 2
+            ;;
+    esac
+done
+
+exec bkill "$@"

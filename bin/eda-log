@@ -1,0 +1,63 @@
+#!/bin/sh
+
+FOLLOW=0
+
+if [ "$1" = "-f" ]; then
+    FOLLOW=1
+    shift
+fi
+
+if [ $# -ne 1 ]; then
+    echo "Usage: eda-log [-f] JOBID"
+    exit 2
+fi
+
+JOBID=$1
+LOG_DIR=${EDA_LOG_DIR:-logs}
+
+case "$JOBID" in
+    ''|*[!0-9]*)
+        echo "Invalid JOBID" >&2
+        exit 2
+        ;;
+esac
+
+# 查找输出文件
+OUT=""
+
+for f in "$LOG_DIR"/*."$JOBID".out; do
+    if [ -f "$f" ]; then
+        OUT=$f
+        break
+    fi
+done
+
+# 运行中的作业：使用 bpeek
+if command -v bpeek >/dev/null 2>&1; then
+    if [ "$FOLLOW" -eq 1 ]; then
+        bpeek -f "$JOBID"
+        RC=$?
+        if [ "$RC" -eq 0 ]; then
+            exit 0
+        fi
+    else
+        bpeek "$JOBID"
+        RC=$?
+        if [ "$RC" -eq 0 ]; then
+            exit 0
+        fi
+    fi
+fi
+
+# 已结束的作业：读取日志文件
+if [ -n "$OUT" ]; then
+    if [ "$FOLLOW" -eq 1 ]; then
+        exec tail -f "$OUT"
+    else
+        exec cat "$OUT"
+    fi
+fi
+
+echo "Log not found for job $JOBID"
+echo "Check working directory and logs directory."
+exit 1

@@ -1,0 +1,52 @@
+#!/bin/sh
+
+APP=${EDA_LSF_INTERACTIVE_APP:-generic}
+QUEUE=${EDA_LSF_INTERACTIVE_QUEUE:-interactive}
+NCPU=${EDA_INTERACTIVE_NCPU:-4}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -n|--cpu)
+            [ $# -ge 2 ] || exit 2
+            NCPU=$2
+            shift 2
+            ;;
+        -q|--queue)
+            [ $# -ge 2 ] || exit 2
+            QUEUE=$2
+            shift 2
+            ;;
+        --app)
+            [ $# -ge 2 ] || exit 2
+            APP=$2
+            shift 2
+            ;;
+        -h|--help)
+            echo "Usage: eda-interactive [-n CPU] [-q QUEUE] [--app PROFILE]"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            exit 2
+            ;;
+    esac
+done
+
+case "$NCPU" in
+    ''|*[!0-9]*) echo "Invalid CPU count" >&2; exit 2 ;;
+esac
+
+[ "$NCPU" -ge 1 ] || exit 2
+
+command -v bsub >/dev/null 2>&1 || {
+    echo "ERROR: LSF is not loaded." >&2
+    exit 1
+}
+
+exec bsub \
+    -Is \
+    -app "$APP" \
+    -q "$QUEUE" \
+    -n "$NCPU" \
+    -cwd "$PWD" \
+    "${SHELL:-/bin/bash}" -l

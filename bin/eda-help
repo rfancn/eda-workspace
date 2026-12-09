@@ -1,0 +1,41 @@
+#!/bin/sh
+
+cat <<'EOF'
+EDA Job Environment
+===================
+
+Environment:
+  module avail
+  module load cadence/spectre/23.1
+  eda-info
+
+Job Submission:
+  eda-run spectre input.scs
+  eda-run -n 16 spectre input.scs
+
+Interactive:
+  eda-interactive
+  eda-interactive -n 8
+
+Job Management:
+  eda-jobs
+  eda-log JOBID
+  eda-log -f JOBID
+  eda-cancel JOBID
+  eda-history
+
+Job Resources:
+  eda-jobtop
+  eda-jobtop -f
+  eda-jobtop JOBID
+
+Cluster:
+  eda-queue
+  eda-hosts
+
+Advanced:
+  bsub
+  bjobs
+  bkill
+  bhist
+EOF

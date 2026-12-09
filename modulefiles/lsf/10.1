@@ -1,0 +1,25 @@
+#%Module1.0
+
+proc ModulesHelp { } {
+    puts stderr "EDA LSF Environment"
+}
+
+module-whatis "EDA LSF Environment"
+
+# LSF 环境
+module load lsf
+
+# EDA 命令
+prepend-path PATH /shared/eda/bin
+
+# EDA 全局配置
+setenv EDA_ROOT /shared/eda
+setenv EDA_CONFIG /shared/eda/etc/eda.conf
+
+# 软件安装根目录（可通过已有环境变量覆盖）
+if { ![info exists ::env(EDA_SOFTWARE_ROOT)] } {
+    setenv EDA_SOFTWARE_ROOT /shared/eda/software
+}
+
+# 默认日志目录
+setenv EDA_LOG_DIR logs

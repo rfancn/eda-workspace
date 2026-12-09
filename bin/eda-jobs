@@ -1,0 +1,12 @@
+#!/bin/sh
+
+if ! command -v bjobs >/dev/null 2>&1; then
+    echo "ERROR: LSF is not loaded."
+    exit 1
+fi
+
+if [ $# -eq 0 ]; then
+    exec bjobs
+else
+    exec bjobs "$@"
+fi

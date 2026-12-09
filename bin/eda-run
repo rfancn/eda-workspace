@@ -1,0 +1,148 @@
+#!/bin/sh
+
+# EDA 作业提交
+# 兼容 Bash / C Shell 用户
+
+APP=${EDA_LSF_APP:-generic}
+QUEUE=""
+NCPU=${EDA_DEFAULT_NCPU:-4}
+JOB_NAME=""
+LOG_DIR=${EDA_LOG_DIR:-logs}
+DRY_RUN=0
+
+usage() {
+    cat <<EOF
+Usage:
+  eda-run [options] command [arguments...]
+
+Options:
+  -n, --cpu N       CPU cores
+  -q, --queue NAME  LSF queue
+  -J, --name NAME   Job name
+  -o, --log DIR     Log directory
+      --app NAME    LSF application profile
+      --dry-run     Show submission command
+  -h, --help        Show help
+
+Examples:
+  eda-run spectre input.scs
+  eda-run -n 16 spectre input.scs
+  eda-run -J test01 spectre input.scs
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -n|--cpu)
+            [ $# -ge 2 ] || { usage; exit 2; }
+            NCPU=$2
+            shift 2
+            ;;
+        -q|--queue)
+            [ $# -ge 2 ] || { usage; exit 2; }
+            QUEUE=$2
+            shift 2
+            ;;
+        -J|--name)
+            [ $# -ge 2 ] || { usage; exit 2; }
+            JOB_NAME=$2
+            shift 2
+            ;;
+        -o|--log)
+            [ $# -ge 2 ] || { usage; exit 2; }
+            LOG_DIR=$2
+            shift 2
+            ;;
+        --app)
+            [ $# -ge 2 ] || { usage; exit 2; }
+            APP=$2
+            shift 2
+            ;;
+        --dry-run)
+            DRY_RUN=1
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        --)
+            shift
+            break
+            ;;
+        -*)
+            echo "ERROR: Unknown option: $1" >&2
+            usage
+            exit 2
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+# 校验命令
+if [ $# -eq 0 ]; then
+    usage
+    exit 2
+fi
+
+# 校验 CPU 数量
+case "$NCPU" in
+    ''|*[!0-9]*)
+        echo "ERROR: Invalid CPU count" >&2
+        exit 2
+        ;;
+esac
+
+if [ "$NCPU" -lt 1 ]; then
+    echo "ERROR: CPU must be >= 1" >&2
+    exit 2
+fi
+
+# 校验 LSF 环境
+if ! command -v bsub >/dev/null 2>&1; then
+    echo "ERROR: LSF is not loaded."
+    echo "Run: module load lsf/10.1"
+    exit 1
+fi
+
+# 创建日志目录
+if [ ! -d "$LOG_DIR" ]; then
+    mkdir -p "$LOG_DIR" || exit 1
+fi
+
+# 作业名称
+if [ -z "$JOB_NAME" ]; then
+    JOB_NAME=$(basename "$1")
+fi
+
+# 组装 LSF 命令
+set -- \
+    -app "$APP" \
+    -n "$NCPU" \
+    -cwd "$PWD" \
+    -J "$JOB_NAME" \
+    -o "$LOG_DIR/$JOB_NAME.%J.out" \
+    -e "$LOG_DIR/$JOB_NAME.%J.err" \
+    "$@"
+
+if [ -n "$QUEUE" ]; then
+    set -- -q "$QUEUE" "$@"
+fi
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    echo "LSF Application : $APP"
+    echo "Queue           : ${QUEUE:-Profile default}"
+    echo "CPU             : $NCPU"
+    echo "Working dir     : $PWD"
+    echo "Log directory   : $LOG_DIR"
+    echo "Command         : $*"
+    exit 0
+fi
+
+echo "Submitting EDA job..."
+echo "Application: $APP"
+echo "CPU: $NCPU"
+
+exec bsub "$@"

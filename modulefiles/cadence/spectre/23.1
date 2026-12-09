@@ -1,0 +1,32 @@
+#%Module1.0
+
+proc ModulesHelp { } {
+    puts stderr "Cadence Spectre 23.1"
+}
+
+module-whatis "Cadence Spectre 23.1"
+
+# 依赖
+module load lsf/10.1
+
+# 软件安装根目录（优先使用环境变量）
+if { [info exists ::env(EDA_SOFTWARE_ROOT)] } {
+    set eda_sw $::env(EDA_SOFTWARE_ROOT)
+} else {
+    set eda_sw /shared/eda/software
+}
+
+# 软件环境
+setenv CADENCE_HOME $eda_sw/cadence
+prepend-path PATH $eda_sw/cadence/spectre/23.1/bin
+
+# LSF Application Profile
+setenv EDA_APP spectre
+setenv EDA_LSF_APP spectre
+
+# 默认资源配置（用户界面提示用）
+setenv EDA_DEFAULT_NCPU 8
+setenv EDA_DEFAULT_MEM 16G
+
+# 作业类型
+setenv EDA_JOB_TYPE batch
