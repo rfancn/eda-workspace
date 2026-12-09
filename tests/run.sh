@@ -1,0 +1,157 @@
+#!/bin/sh
+
+# EDA Workspace 测试脚本
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd) || exit 1
+TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/eda-tests.XXXXXX") || exit 1
+trap 'rm -rf "$TMP_ROOT"' 0 1 2 15
+
+passed=0
+failed=0
+
+pass() {
+    passed=$((passed + 1))
+    echo "PASS: $1"
+}
+
+fail() {
+    failed=$((failed + 1))
+    echo "FAIL: $1" >&2
+}
+
+assert_eq() {
+    expected=$1
+    actual=$2
+    name=$3
+    if [ "$expected" = "$actual" ]; then
+        pass "$name"
+    else
+        fail "$name (expected [$expected], got [$actual])"
+    fi
+}
+
+assert_contains() {
+    needle=$1
+    haystack=$2
+    name=$3
+    case "$haystack" in
+        *"$needle"*) pass "$name" ;;
+        *) fail "$name (missing [$needle])" ;;
+    esac
+}
+
+# 1. Shell 语法
+for f in "$ROOT"/bin/* "$ROOT"/lib/eda/*.sh "$ROOT"/etc/profile.d/eda.sh "$ROOT"/install.sh "$ROOT"/tests/run.sh; do
+    [ -e "$f" ] || continue
+    if sh -n "$f" 2>/dev/null; then
+        pass "syntax: ${f#$ROOT/}"
+    else
+        fail "syntax: ${f#$ROOT/}"
+    fi
+done
+
+# 2. Tcl 语法
+if command -v tclsh >/dev/null 2>&1; then
+    for f in $(find "$ROOT/modulefiles" -type f | sort); do
+        if tclsh <<EOF
+set fh [open "$f" r]
+set data [read \$fh]
+close \$fh
+exit [expr {[info complete \$data] ? 0 : 1}]
+EOF
+        then
+            pass "tcl: ${f#$ROOT/}"
+        else
+            fail "tcl: ${f#$ROOT/}"
+        fi
+    done
+else
+    echo "SKIP: tclsh not found"
+fi
+
+# 3. 配置优先级
+config_values() {
+    app=$1
+    shift
+    (
+        EDA_ROOT="$ROOT"
+        EDA_APP="$app"
+        export EDA_ROOT EDA_APP
+        if [ $# -gt 0 ]; then
+            export "$@"
+        fi
+        sh -c '. "$EDA_ROOT/lib/eda/config.sh"; printf "%s|%s|%s|%s|%s" "${EDA_LSF_APP:-}" "${EDA_DEFAULT_NCPU:-}" "${EDA_DEFAULT_MEM:-}" "${EDA_JOB_TYPE:-}" "${EDA_LOG_DIR:-}"'
+    )
+}
+
+assert_eq "spectre|8|16G|batch|logs" "$(config_values spectre)" "config: spectre"
+assert_eq "vcs|8|16G|batch|logs" "$(config_values vcs)" "config: vcs"
+assert_eq "verdi|||gui|logs" "$(config_values verdi)" "config: verdi"
+assert_eq "|||gui|logs" "$(config_values virtuoso)" "config: virtuoso"
+assert_eq "spectre|32|16G|batch|logs" "$(config_values spectre EDA_DEFAULT_NCPU=32)" "config: user override"
+assert_eq "||||logs" "$(config_values '../etc/passwd')" "config: invalid app ignored"
+
+# 4. eda-resources
+res_out=$(EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-resources")
+assert_contains "LSF Profile     : spectre" "$res_out" "eda-resources: spectre profile"
+assert_contains "Default CPU     : 8" "$res_out" "eda-resources: spectre cpu"
+
+# 5. eda-run --dry-run（假 bsub）
+FAKEBIN="$TMP_ROOT/bin"
+mkdir -p "$FAKEBIN"
+cat > "$FAKEBIN/bsub" <<'EOF'
+#!/bin/sh
+echo "FAKE_BSUB: $*"
+EOF
+chmod +x "$FAKEBIN/bsub"
+
+run_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run -n 16 -J testjob -o "$TMP_ROOT/logs" spectre input.scs)
+assert_contains "-app spectre" "$run_out" "eda-run: app profile"
+assert_contains "-n 16" "$run_out" "eda-run: cpu"
+assert_contains "-J testjob" "$run_out" "eda-run: job name"
+assert_contains "$TMP_ROOT/logs/testjob.%J.out" "$run_out" "eda-run: log path"
+
+# 6. GUI 作业保护
+gui_out=$(EDA_ROOT="$ROOT" EDA_APP=virtuoso "$ROOT/bin/eda-run" --dry-run -J guidemo -o "$TMP_ROOT/logs" virtuoso 2>&1)
+gui_rc=$?
+assert_eq "1" "$gui_rc" "eda-run: GUI guard exit code"
+assert_contains "GUI application" "$gui_out" "eda-run: GUI guard message"
+
+# 7. eda-cancel 参数校验
+cancel_out=$(EDA_ROOT="$ROOT" "$ROOT/bin/eda-cancel" abc 2>&1)
+cancel_rc=$?
+assert_eq "2" "$cancel_rc" "eda-cancel: invalid id exit code"
+assert_contains "Invalid JOBID" "$cancel_out" "eda-cancel: invalid id message"
+
+# 8. eda-info 版本
+version=$(cat "$ROOT/lib/eda/version")
+info_out=$(EDA_ROOT="$ROOT" PATH=/usr/bin:/bin "$ROOT/bin/eda-info")
+assert_contains "EDA_VERSION    : $version" "$info_out" "eda-info: version"
+
+# 9. profile.d 幂等性
+profile_out=$(MODULEPATH=/existing/modulefiles PATH=/usr/bin:/bin sh -c '. "$1/etc/profile.d/eda.sh"; . "$1/etc/profile.d/eda.sh"; printf "%s|%s" "$MODULEPATH" "$PATH"' sh "$ROOT")
+assert_eq "/shared/eda/modulefiles:/existing/modulefiles|/shared/eda/bin:/usr/bin:/bin" "$profile_out" "profile.d: sh idempotent"
+
+if command -v csh >/dev/null 2>&1; then
+    csh_out=$(csh -f <<EOF
+setenv MODULEPATH /existing/modulefiles
+setenv PATH /usr/bin:/bin
+source "$ROOT/etc/profile.d/eda.csh"
+source "$ROOT/etc/profile.d/eda.csh"
+echo "\$MODULEPATH|\$PATH"
+EOF
+)
+    assert_eq "/shared/eda/modulefiles:/existing/modulefiles|/shared/eda/bin:/usr/bin:/bin" "$csh_out" "profile.d: csh idempotent"
+else
+    echo "SKIP: csh not found"
+fi
+
+# 10. install.sh --dry-run
+install_out=$("$ROOT/install.sh" --dry-run --prefix "$TMP_ROOT/install-prefix")
+assert_contains "DRY-RUN: mkdir -p $TMP_ROOT/install-prefix" "$install_out" "install.sh: dry-run"
+assert_contains "安装完成" "$install_out" "install.sh: completion message"
+
+echo
+echo "Passed: $passed"
+echo "Failed: $failed"
+[ "$failed" -eq 0 ]

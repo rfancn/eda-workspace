@@ -1,0 +1,2 @@
+# source 路径由运行时变量决定
+disable=SC1090,SC1091
