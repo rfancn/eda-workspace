@@ -1,5 +1,11 @@
 #!/bin/sh
 
+# 读取站点策略配置
+EDA_ROOT=${EDA_ROOT:-/shared/eda}
+if [ -r "$EDA_ROOT/lib/eda/config.sh" ]; then
+    . "$EDA_ROOT/lib/eda/config.sh"
+fi
+
 APP=${EDA_LSF_INTERACTIVE_APP:-generic}
 QUEUE=${EDA_LSF_INTERACTIVE_QUEUE:-interactive}
 NCPU=${EDA_INTERACTIVE_NCPU:-4}

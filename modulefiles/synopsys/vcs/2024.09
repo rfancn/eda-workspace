@@ -19,10 +19,5 @@ setenv SYNOPSYS_HOME $eda_sw/synopsys
 
 prepend-path PATH $eda_sw/synopsys/vcs/2024.09/bin
 
+# 应用标识（用于选择 etc/apps.d 配置）
 setenv EDA_APP vcs
-setenv EDA_LSF_APP vcs
-
-setenv EDA_DEFAULT_NCPU 8
-setenv EDA_DEFAULT_MEM 16G
-
-setenv EDA_JOB_TYPE batch

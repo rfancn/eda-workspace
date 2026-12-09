@@ -20,13 +20,5 @@ if { [info exists ::env(EDA_SOFTWARE_ROOT)] } {
 setenv CADENCE_HOME $eda_sw/cadence
 prepend-path PATH $eda_sw/cadence/spectre/23.1/bin
 
-# LSF Application Profile
+# 应用标识（用于选择 etc/apps.d 配置）
 setenv EDA_APP spectre
-setenv EDA_LSF_APP spectre
-
-# 默认资源配置（用户界面提示用）
-setenv EDA_DEFAULT_NCPU 8
-setenv EDA_DEFAULT_MEM 16G
-
-# 作业类型
-setenv EDA_JOB_TYPE batch

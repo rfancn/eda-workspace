@@ -19,6 +19,5 @@ setenv SYNOPSYS_HOME $eda_sw/synopsys
 
 prepend-path PATH $eda_sw/synopsys/verdi/2024.09/bin
 
+# 应用标识（用于选择 etc/apps.d 配置）
 setenv EDA_APP verdi
-setenv EDA_LSF_APP verdi
-setenv EDA_JOB_TYPE gui

@@ -22,5 +22,4 @@ if { ![info exists ::env(EDA_SOFTWARE_ROOT)] } {
     setenv EDA_SOFTWARE_ROOT /shared/eda/software
 }
 
-# 默认日志目录
-setenv EDA_LOG_DIR logs
+# 策略默认值由 etc/eda.conf 和 etc/apps.d 提供，不在此设置

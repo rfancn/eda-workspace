@@ -3,6 +3,12 @@
 # EDA 作业提交
 # 兼容 Bash / C Shell 用户
 
+# 读取站点策略配置
+EDA_ROOT=${EDA_ROOT:-/shared/eda}
+if [ -r "$EDA_ROOT/lib/eda/config.sh" ]; then
+    . "$EDA_ROOT/lib/eda/config.sh"
+fi
+
 APP=${EDA_LSF_APP:-generic}
 QUEUE=""
 NCPU=${EDA_DEFAULT_NCPU:-4}

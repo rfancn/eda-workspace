@@ -11,7 +11,8 @@
 ├── bin/                 # 用户可直接执行的命令
 ├── lib/eda/             # 公共 Shell 函数与配置读取
 ├── etc/                 # 全局及应用策略配置
-│   └── apps.d/
+│   ├── apps.d/
+│   └── profile.d/       # 登录环境初始化（eda.sh / eda.csh）
 ├── modulefiles/         # EDA 软件环境模块
 └── doc/                 # 用户和管理员文档
 ```
@@ -51,16 +52,16 @@ ls -l /shared/eda/bin
 
 ## 3. 全局初始化
 
-在用户登录环境中加入 EDA 命令和 Modulefiles：
+仓库提供两个初始化文件：
 
-```sh
-export PATH=/shared/eda/bin:$PATH
-export MODULEPATH=/shared/eda/modulefiles:$MODULEPATH
-```
+| 文件 | Shell |
+| --- | --- |
+| `etc/profile.d/eda.sh` | Bash / POSIX Shell |
+| `etc/profile.d/eda.csh` | C Shell |
 
-LSF 环境由站点的登录环境初始化；`eda/base` 只负责 EDA 命令和全局变量，不加载 LSF。
+它们只设置 `PATH`、`MODULEPATH`、`EDA_ROOT`、`EDA_CONFIG`、`EDA_SOFTWARE_ROOT`，不加载 LSF，也不加载具体 EDA 软件。
 
-部署后先确认：
+LSF 环境仍由站点的登录环境初始化；部署后先确认：
 
 ```sh
 command -v bsub
@@ -68,29 +69,58 @@ command -v bsub
 
 如果没有任何输出，说明 LSF 环境变量尚未加载，请按站点规定初始化 LSF 环境。
 
-### 3.1 Bash
+### 3.1 Bash / POSIX Shell
 
-在 Bash 登录脚本中初始化 Environment Modules 并设置 EDA Modulefiles 路径。LSF 环境变量按站点规定初始化：
+推荐在 `/etc/profile.d/eda.sh` 放一个 loader，这样实际配置仍保留在 `/shared/eda` 下，更新时不需要修改系统文件：
 
 ```sh
-export MODULEPATH=/shared/eda/modulefiles:$MODULEPATH
+# /etc/profile.d/eda.sh
+if [ -r /shared/eda/etc/profile.d/eda.sh ]; then
+    . /shared/eda/etc/profile.d/eda.sh
+fi
 ```
+
+也可以直接软链接：
+
+```sh
+ln -s /shared/eda/etc/profile.d/eda.sh /etc/profile.d/eda.sh
+```
+
+登录后确认：
+
+```sh
+echo "$MODULEPATH"
+module avail cadence synopsys
+```
+
+用户不再需要每次手动执行 `module use /shared/eda/modulefiles`。
 
 ### 3.2 C Shell
 
-在 C Shell 登录脚本中设置 EDA Modulefiles 路径。LSF 环境变量按站点规定初始化：
+在 `/etc/csh.cshrc` 或 `/etc/csh.login` 中加入：
 
 ```csh
-setenv MODULEPATH /shared/eda/modulefiles:$MODULEPATH
+if ( -r /shared/eda/etc/profile.d/eda.csh ) then
+    source /shared/eda/etc/profile.d/eda.csh
+endif
+```
+
+如果发行版的 C Shell 初始化会 source `/etc/profile.d/*.csh`，也可以创建 `/etc/profile.d/eda.csh` loader：
+
+```csh
+if ( -r /shared/eda/etc/profile.d/eda.csh ) then
+    source /shared/eda/etc/profile.d/eda.csh
+endif
 ```
 
 ### 3.3 ETX 登录环境
 
-在 ETX 用户初始化脚本中统一配置。确认 LSF 环境已由站点的 ETX 初始化脚本加载：
+在 ETX 用户初始化脚本中确认已 source：
 
 ```csh
-setenv MODULEPATH /shared/eda/modulefiles:$MODULEPATH
-module load eda/base
+if ( -r /shared/eda/etc/profile.d/eda.csh ) then
+    source /shared/eda/etc/profile.d/eda.csh
+endif
 ```
 
 不要在 ETX 全局初始化脚本中加载特定 Cadence 或 Synopsys 版本，让工程师按项目加载：
@@ -105,25 +135,55 @@ module load cadence/spectre/23.1
 
 | Modulefile | 用途 |
 | --- | --- |
-| `eda/base` | 设置 EDA 全局变量和命令 PATH，不加载 LSF |
-| `cadence/spectre/23.1` | Cadence Spectre 批处理仿真 |
-| `cadence/virtuoso/ICADVM20.1` | Cadence Virtuoso GUI |
-| `synopsys/vcs/2024.09` | Synopsys VCS 数字仿真 |
-| `synopsys/verdi/2024.09` | Synopsys Verdi 调试 |
+| `eda/base` | 设置 EDA 全局环境变量和命令 PATH，不加载 LSF |
+| `cadence/spectre/23.1` | Cadence Spectre 软件环境 |
+| `cadence/virtuoso/ICADVM20.1` | Cadence Virtuoso GUI 软件环境 |
+| `synopsys/vcs/2024.09` | Synopsys VCS 软件环境 |
+| `synopsys/verdi/2024.09` | Synopsys Verdi 软件环境 |
+
+Modulefile 只负责环境和软件路径，不设置默认策略：
+
+| 变量 | 设置位置 | 含义 |
+| --- | --- | --- |
+| `PATH` | Modulefile | EDA 命令和软件可执行文件路径 |
+| `EDA_ROOT` | `eda/base` | EDA 根目录 |
+| `EDA_CONFIG` | `eda/base` | 全局配置文件路径 |
+| `EDA_SOFTWARE_ROOT` | `eda/base` | 实际软件安装根目录 |
+| `CADENCE_HOME` / `SYNOPSYS_HOME` | 软件 Modulefile | 软件安装目录 |
+| `EDA_APP` | 软件 Modulefile | 当前应用标识，用于选择 `etc/apps.d` 配置 |
 
 `eda/base` 只设置 EDA 环境，不加载 LSF。LSF 环境变量由站点的登录环境初始化，必须在使用 `eda-run`、`eda-jobtop` 等命令前完成。
 
-每个软件 Modulefile 会设置以下变量：
+### 4.1 策略配置层
 
-| 变量 | 含义 |
+默认策略不放在 Modulefile 中，而是由以下文件提供：
+
+| 文件 | 作用 |
 | --- | --- |
-| `EDA_APP` | 当前 EDA 应用名 |
-| `EDA_LSF_APP` | 默认 LSF Application Profile |
-| `EDA_DEFAULT_NCPU` | 默认 CPU 数量（用户界面提示） |
-| `EDA_DEFAULT_MEM` | 默认内存（用户界面提示） |
-| `EDA_JOB_TYPE` | `batch` 或 `gui` |
+| `etc/eda.conf` | 全局默认策略：日志目录、交互式作业默认资源等 |
+| `etc/apps.d/<app>.conf` | 各应用默认策略：LSF Profile、默认 CPU/内存、作业类型 |
+| `lib/eda/config.sh` | 命令启动时读取上述配置 |
 
-Virtuoso 和 Verdi 属于 GUI 应用，`EDA_JOB_TYPE=gui`。不要因为加载了 LSF Modulefile 就把所有软件启动命令自动改成 `bsub`。
+优先级：
+
+```text
+命令行参数 > 用户环境变量 > etc/apps.d > etc/eda.conf > 脚本内置默认值
+```
+
+示例：调整 Spectre 默认 CPU：
+
+```sh
+# etc/apps.d/spectre.conf
+EDA_DEFAULT_NCPU=${EDA_DEFAULT_NCPU:-16}
+```
+
+修改后下一次执行 `eda-run` 即生效，不需要重新 `module load`。用户仍可通过 `-n` 覆盖：
+
+```sh
+eda-run -n 32 spectre input.scs
+```
+
+Virtuoso 和 Verdi 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由 `etc/apps.d/virtuoso.conf` 和 `etc/apps.d/verdi.conf` 提供。不要因为加载了 Modulefile 就把所有软件启动命令自动改成 `bsub`。
 
 ## 5. LSF Application Profile
 

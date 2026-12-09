@@ -10,6 +10,8 @@ LSF 环境变量应由站点的登录环境初始化。加载软件前先确认�
 command -v bsub
 ```
 
+如果 `module avail` 看不到 cadence / synopsys，确认登录环境是否已加载 `/shared/eda/etc/profile.d/eda.sh`（Bash）或 `eda.csh`（C Shell），或联系管理员检查 `/etc/profile.d/` 配置。
+
 登录后加载项目所需的软件版本：
 
 ```sh
@@ -58,11 +60,11 @@ eda-run [options] command [arguments...]
 
 | 参数 | 含义 | 默认值 |
 | --- | --- | --- |
-| `-n, --cpu` | CPU 数量 | Modulefile 默认值 |
+| `-n, --cpu` | CPU 数量 | `etc/apps.d` 中的默认值 |
 | `-q, --queue` | 队列 | Application Profile |
 | `-J, --name` | 作业名称 | 自动识别 |
-| `-o, --log` | 日志目录 | 当前目录下 `logs` |
-| `--app` | 指定应用 Profile | Modulefile 默认值 |
+| `-o, --log` | 日志目录 | `EDA_LOG_DIR`（默认 `logs`） |
+| `--app` | 指定应用 Profile | `etc/apps.d` 中的默认值 |
 | `--dry-run` | 只显示提交命令 | 关闭 |
 | `-h, --help` | 帮助 | — |
 
@@ -87,6 +89,7 @@ eda-run --dry-run spectre input.scs
 - `-n` 控制 CPU 插槽数量，与应用 Profile 中的资源需求是不同维度。
 - 内存、License、节点约束由管理员的 LSF Application Profile 统一管理，v1 不建议用户直接指定复杂 `-R` 表达式。
 - 未指定作业名时，使用命令的 basename 作为作业名。
+- 默认 CPU、LSF Profile、日志目录等来自 `etc/eda.conf` 和 `etc/apps.d`，修改后对下一次命令生效，不需要重新 `module load`。
 
 ## 4. 交互式计算
 
@@ -96,9 +99,9 @@ eda-interactive [options]
 
 | 参数 | 含义 | 默认值 |
 | --- | --- | --- |
-| `-n, --cpu` | CPU 数量 | 4 |
-| `-q, --queue` | 队列 | `interactive` |
-| `--app` | Application Profile | `generic` |
+| `-n, --cpu` | CPU 数量 | `etc/eda.conf`（默认 4） |
+| `-q, --queue` | 队列 | `etc/eda.conf`（默认 `interactive`） |
+| `--app` | Application Profile | `etc/eda.conf`（默认 `generic`） |
 
 示例：
 
@@ -243,6 +246,8 @@ Default Memory  : 16G
 Job Type        : batch
 ```
 
+这些默认值来自 `etc/eda.conf` 和 `etc/apps.d`；用户可以用环境变量或命令行参数覆盖。
+
 ## 8. 提交已有作业脚本
 
 如果任务需要提前准备 Shell 脚本，可以使用：
@@ -291,6 +296,16 @@ command -v bsub
 ```sh
 eda-info
 ```
+
+### module avail 看不到 cadence / synopsys
+
+检查 `MODULEPATH`：
+
+```sh
+echo "$MODULEPATH"
+```
+
+应包含 `/shared/eda/modulefiles`。如果没有，确认登录脚本是否加载了 `/shared/eda/etc/profile.d/eda.sh`（Bash）或 `eda.csh`（C Shell），或联系管理员检查 `/etc/profile.d/` 配置。
 
 ### 找不到日志
 
