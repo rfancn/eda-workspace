@@ -202,6 +202,49 @@ eda-run -n 32 spectre input.scs
 
 Virtuoso 和 Verdi 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由 `etc/apps.d/virtuoso.conf` 和 `etc/apps.d/verdi.conf` 提供。`eda-run` 和 `eda-submit` 会在 `EDA_JOB_TYPE=gui` 时拒绝提交，避免误把 GUI 应用送进批处理队列；确需覆盖时可设置 `EDA_JOB_TYPE=batch`。不要因为加载了 Modulefile 就把所有软件启动命令自动改成 `bsub`。
 
+### 4.2 新增软件版本或应用
+
+新增一个 EDA 软件版本时，按以下步骤操作：
+
+1. 创建 Modulefile：
+
+   ```text
+   modulefiles/<vendor>/<app>/<version>
+   ```
+
+   例如 `modulefiles/cadence/spectre/24.1`。
+
+2. Modulefile 只设置环境和软件路径：
+
+   ```tcl
+   #%Module1.0
+   module load eda/base
+
+   setenv CADENCE_HOME $env(EDA_SOFTWARE_ROOT)/cadence
+   prepend-path PATH $env(EDA_SOFTWARE_ROOT)/cadence/spectre/24.1/bin
+
+   # 应用标识，用于选择 etc/apps.d 配置
+   setenv EDA_APP spectre
+   ```
+
+3. 配置应用策略：
+
+   - 如果沿用现有应用（例如都是 Spectre），复用 `etc/apps.d/spectre.conf`。
+   - 如果新应用需要不同默认值，创建 `etc/apps.d/<app>.conf`，并让 Modulefile 的 `EDA_APP` 指向它。
+
+4. 如果新应用需要新的 LSF Application Profile，在 `lsb.applications` 中增加，并在 `etc/apps.d/<app>.conf` 中设置 `EDA_LSF_APP`。
+
+5. 验证：
+
+   ```sh
+   module avail <vendor> <app>
+   module load <vendor>/<app>/<version>
+   eda-resources
+   eda-run --dry-run -J test <command> <args>
+   ```
+
+注意：不要把默认 CPU、内存、队列等策略写进 Modulefile；它们属于 `etc/apps.d`。
+
 ## 5. LSF Application Profile
 
 建议由 LSF 管理员在 `lsb.applications` 中统一定义资源策略，而不是让 Wrapper 维护所有参数。
