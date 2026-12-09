@@ -98,8 +98,8 @@ if [ "$FOLLOW" -eq 1 ] && [ "$COUNT_SET" -eq 0 ]; then
 fi
 
 if ! command -v bjobs >/dev/null 2>&1; then
-    echo "ERROR: LSF is not loaded." >&2
-    echo "Run: module load lsf/10.1" >&2
+    echo "ERROR: LSF environment variables are not loaded (bjobs not found)." >&2
+    echo "Please initialize the LSF environment first." >&2
     exit 1
 fi
 

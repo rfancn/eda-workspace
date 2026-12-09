@@ -1,13 +1,14 @@
 #%Module1.0
 
 proc ModulesHelp { } {
-    puts stderr "EDA LSF Environment"
+    puts stderr "EDA Base Environment"
 }
 
-module-whatis "EDA LSF Environment"
+module-whatis "EDA Base Environment"
 
-# LSF 环境
-module load lsf
+# LSF 环境说明
+# LSF 环境由站点的登录环境初始化。
+# 本模块只设置 EDA 环境，不加载 LSF。
 
 # EDA 命令
 prepend-path PATH /shared/eda/bin

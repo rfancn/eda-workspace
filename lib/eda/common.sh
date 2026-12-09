@@ -34,5 +34,5 @@ eda_validate_jobid() {
 
 # 检查 LSF 是否已加载
 eda_require_lsf() {
-    command -v bsub >/dev/null 2>&1 || eda_die "LSF is not loaded. Run: module load lsf/10.1"
+    command -v bsub >/dev/null 2>&1 || eda_die "LSF environment variables are not loaded (bsub not found). Initialize the LSF environment first."
 }

@@ -21,7 +21,8 @@ if command -v bsub >/dev/null 2>&1; then
     command -v bsub
     lsid
 else
-    echo "LSF is not loaded."
+    echo "LSF environment variables are not loaded (bsub not found)."
+    echo "Please initialize the LSF environment first."
 fi
 
 echo

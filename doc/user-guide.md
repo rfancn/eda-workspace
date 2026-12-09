@@ -4,6 +4,12 @@
 
 ## 1. 环境准备
 
+LSF 环境变量应由站点的登录环境初始化。加载软件前先确认：
+
+```sh
+command -v bsub
+```
+
 登录后加载项目所需的软件版本：
 
 ```sh
@@ -272,15 +278,15 @@ eda-run spectre input.scs
 
 ## 10. 常见问题
 
-### LSF is not loaded
+### LSF 环境变量未加载
 
-先加载 LSF 模块：
+请按站点规定初始化 LSF 环境，再确认 `bsub` 可用：
 
 ```sh
-module load lsf/10.1
+command -v bsub
 ```
 
-再确认：
+确认后查看当前 EDA 环境：
 
 ```sh
 eda-info

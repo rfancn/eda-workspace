@@ -39,7 +39,8 @@ esac
 [ "$NCPU" -ge 1 ] || exit 2
 
 command -v bsub >/dev/null 2>&1 || {
-    echo "ERROR: LSF is not loaded." >&2
+    echo "ERROR: LSF environment variables are not loaded (bsub not found)." >&2
+    echo "Please initialize the LSF environment first." >&2
     exit 1
 }
 

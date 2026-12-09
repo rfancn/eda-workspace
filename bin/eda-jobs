@@ -1,7 +1,8 @@
 #!/bin/sh
 
 if ! command -v bjobs >/dev/null 2>&1; then
-    echo "ERROR: LSF is not loaded."
+    echo "ERROR: LSF environment variables are not loaded (bjobs not found)."
+    echo "Please initialize the LSF environment first."
     exit 1
 fi
 

@@ -58,11 +58,19 @@ export PATH=/shared/eda/bin:$PATH
 export MODULEPATH=/shared/eda/modulefiles:$MODULEPATH
 ```
 
-LSF 环境由 `lsf/10.1` Modulefile 负责加载。
+LSF 环境由站点的登录环境初始化；`eda/base` 只负责 EDA 命令和全局变量，不加载 LSF。
+
+部署后先确认：
+
+```sh
+command -v bsub
+```
+
+如果没有任何输出，说明 LSF 环境变量尚未加载，请按站点规定初始化 LSF 环境。
 
 ### 3.1 Bash
 
-在 Bash 登录脚本中初始化 Environment Modules 后设置：
+在 Bash 登录脚本中初始化 Environment Modules 并设置 EDA Modulefiles 路径。LSF 环境变量按站点规定初始化：
 
 ```sh
 export MODULEPATH=/shared/eda/modulefiles:$MODULEPATH
@@ -70,21 +78,19 @@ export MODULEPATH=/shared/eda/modulefiles:$MODULEPATH
 
 ### 3.2 C Shell
 
-在 C Shell 登录脚本中设置：
+在 C Shell 登录脚本中设置 EDA Modulefiles 路径。LSF 环境变量按站点规定初始化：
 
 ```csh
 setenv MODULEPATH /shared/eda/modulefiles:$MODULEPATH
 ```
 
-不要在 C Shell 中直接 `source` Bash 专用的 `profile.lsf`，应使用匹配当前 LSF 安装的 C Shell 初始化脚本，例如 `cshrc.lsf`。
-
 ### 3.3 ETX 登录环境
 
-在 ETX 用户初始化脚本中统一配置：
+在 ETX 用户初始化脚本中统一配置。确认 LSF 环境已由站点的 ETX 初始化脚本加载：
 
 ```csh
 setenv MODULEPATH /shared/eda/modulefiles:$MODULEPATH
-module load lsf/10.1
+module load eda/base
 ```
 
 不要在 ETX 全局初始化脚本中加载特定 Cadence 或 Synopsys 版本，让工程师按项目加载：
@@ -99,13 +105,13 @@ module load cadence/spectre/23.1
 
 | Modulefile | 用途 |
 | --- | --- |
-| `lsf/10.1` | 加载 LSF，设置 EDA 全局变量 |
+| `eda/base` | 设置 EDA 全局变量和命令 PATH，不加载 LSF |
 | `cadence/spectre/23.1` | Cadence Spectre 批处理仿真 |
 | `cadence/virtuoso/ICADVM20.1` | Cadence Virtuoso GUI |
 | `synopsys/vcs/2024.09` | Synopsys VCS 数字仿真 |
 | `synopsys/verdi/2024.09` | Synopsys Verdi 调试 |
 
-`lsf/10.1` 中的 `module load lsf` 必须与实际 LSF Modulefile 名称一致。如果实际模块名是 `lsf/10.1`，需要相应调整，避免递归加载。
+`eda/base` 只设置 EDA 环境，不加载 LSF。LSF 环境变量由站点的登录环境初始化，必须在使用 `eda-run`、`eda-jobtop` 等命令前完成。
 
 每个软件 Modulefile 会设置以下变量：
 
