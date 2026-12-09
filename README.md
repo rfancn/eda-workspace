@@ -131,6 +131,8 @@ eda-jobtop -f
 
 - 用户指南：[doc/user-guide.md](doc/user-guide.md)
 - 管理员指南：[doc/admin-guide.md](doc/admin-guide.md)
+- 变更记录：[CHANGELOG.md](CHANGELOG.md)
+- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
 
 ## 测试
 
