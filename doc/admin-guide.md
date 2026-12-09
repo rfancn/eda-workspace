@@ -336,18 +336,32 @@ End Resource
 
 ## 7. 权限与安全
 
-最低权限要求：
+安装脚本会设置基本权限：
+
+| 路径 | 权限 | 说明 |
+| --- | --- | --- |
+| `bin/` | `755` | 命令可执行，普通用户只读 |
+| `install.sh` | `755` | 管理员执行 |
+| `lib/`、`etc/`、`modulefiles/`、`doc/` | `644` | 普通用户只读 |
+| `etc/profile.d/` | `644` | 登录时被 source |
+
+`install.sh` 只设置文件权限，不修改 ownership/group。部署后请按站点策略执行 `chown`/`chgrp`，例如：
 
 ```sh
-chmod 755 /shared/eda/bin/*
+# 组名按站点实际调整
+chown -R root:eda /shared/eda
+chmod -R g-w /shared/eda
 ```
 
 建议：
 
-- `bin/`、`modulefiles/` 对普通用户只读。
-- `etc/`、`lib/` 由管理员维护。
-- 日志目录位于共享存储，确保计算节点和登录节点均可访问。
+- `etc/eda.conf` 和 `etc/apps.d/*.conf` 只允许 EDA 管理员组写入，普通用户只读。
+- `bin/`、`lib/`、`modulefiles/` 不要让普通用户写入，避免命令或模块被替换。
+- 如果由 EDA 管理员而非 root 维护，可把 `/shared/eda` 的属主设为 `edaadmin:eda`，并保持组写权限仅限管理员组。
+- `/shared/eda/software` 是软件安装目录，普通用户只读、只执行。
+- 日志目录属于用户工程目录，由项目所有者在 `/shared/workspace/<user>/.../logs` 下写入。
 - 对 `eda-run` 的 `--app`、队列和日志路径增加白名单校验后再用于生产。
+- 不要把 `/shared/eda/bin` 或 `modulefiles` 放在用户可写的路径中。
 
 ## 8. 生产环境注意事项
 
