@@ -90,6 +90,7 @@ eda-run --dry-run spectre input.scs
 - 内存、License、节点约束由管理员的 LSF Application Profile 统一管理，v1 不建议用户直接指定复杂 `-R` 表达式。
 - 未指定作业名时，使用命令的 basename 作为作业名。
 - 默认 CPU、LSF Profile、日志目录等来自 `etc/eda.conf` 和 `etc/apps.d`，修改后对下一次命令生效，不需要重新 `module load`。
+- Virtuoso、Verdi 等 GUI 应用（`EDA_JOB_TYPE=gui`）不能通过 `eda-run` / `eda-submit` 提交；请使用 ETX 会话。确需批处理时，可显式设置 `EDA_JOB_TYPE=batch` 覆盖。
 
 ## 4. 交互式计算
 

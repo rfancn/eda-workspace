@@ -140,6 +140,13 @@ case "$JOB_NAME" in
         ;;
 esac
 
+# GUI 应用不应通过批处理提交
+if [ "${EDA_JOB_TYPE:-}" = "gui" ]; then
+    echo "ERROR: ${EDA_APP:-This application} is a GUI application (EDA_JOB_TYPE=gui)." >&2
+    echo "Use an ETX session instead, or set EDA_JOB_TYPE=batch to override." >&2
+    exit 1
+fi
+
 # 校验 LSF 环境
 eda_require_lsf bsub
 

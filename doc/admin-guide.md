@@ -183,7 +183,7 @@ EDA_DEFAULT_NCPU=${EDA_DEFAULT_NCPU:-16}
 eda-run -n 32 spectre input.scs
 ```
 
-Virtuoso 和 Verdi 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由 `etc/apps.d/virtuoso.conf` 和 `etc/apps.d/verdi.conf` 提供。不要因为加载了 Modulefile 就把所有软件启动命令自动改成 `bsub`。
+Virtuoso 和 Verdi 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由 `etc/apps.d/virtuoso.conf` 和 `etc/apps.d/verdi.conf` 提供。`eda-run` 和 `eda-submit` 会在 `EDA_JOB_TYPE=gui` 时拒绝提交，避免误把 GUI 应用送进批处理队列；确需覆盖时可设置 `EDA_JOB_TYPE=batch`。不要因为加载了 Modulefile 就把所有软件启动命令自动改成 `bsub`。
 
 ## 5. LSF Application Profile
 
