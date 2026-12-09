@@ -42,8 +42,29 @@ fi
 
 eda_require_lsf bsub
 
+# 与 eda-run 保持一致的日志目录和文件名
+LOG_DIR=${EDA_LOG_DIR:-logs}
+JOB_NAME=$(basename "$SCRIPT")
+case "$JOB_NAME" in
+    ''|*[!A-Za-z0-9._-]*|-*)
+        JOB_NAME=eda_submit
+        ;;
+esac
+
+if [ ! -d "$LOG_DIR" ]; then
+    mkdir -p "$LOG_DIR" || exit 1
+fi
+
+if [ ! -w "$LOG_DIR" ]; then
+    echo "ERROR: Log directory is not writable: $LOG_DIR" >&2
+    exit 1
+fi
+
 exec bsub \
     -app "$APP" \
     -cwd "$PWD" \
+    -J "$JOB_NAME" \
+    -o "$LOG_DIR/$JOB_NAME.%J.out" \
+    -e "$LOG_DIR/$JOB_NAME.%J.err" \
     "$@" \
     < "$SCRIPT"

@@ -111,24 +111,34 @@ assert_contains "-n 16" "$run_out" "eda-run: cpu"
 assert_contains "-J testjob" "$run_out" "eda-run: job name"
 assert_contains "$TMP_ROOT/logs/testjob.%J.out" "$run_out" "eda-run: log path"
 
-# 6. GUI 作业保护
+# 6. eda-submit 日志路径
+cat > "$TMP_ROOT/job.sh" <<'EOF'
+#!/bin/sh
+echo hi
+EOF
+submit_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR="$TMP_ROOT/submit-logs" "$ROOT/bin/eda-submit" "$TMP_ROOT/job.sh" -n 4 2>&1)
+assert_contains "-J job.sh" "$submit_out" "eda-submit: job name"
+assert_contains "$TMP_ROOT/submit-logs/job.sh.%J.out" "$submit_out" "eda-submit: out log"
+assert_contains "$TMP_ROOT/submit-logs/job.sh.%J.err" "$submit_out" "eda-submit: err log"
+
+# 7. GUI 作业保护
 gui_out=$(EDA_ROOT="$ROOT" EDA_APP=virtuoso "$ROOT/bin/eda-run" --dry-run -J guidemo -o "$TMP_ROOT/logs" virtuoso 2>&1)
 gui_rc=$?
 assert_eq "1" "$gui_rc" "eda-run: GUI guard exit code"
 assert_contains "GUI application" "$gui_out" "eda-run: GUI guard message"
 
-# 7. eda-cancel 参数校验
+# 8. eda-cancel 参数校验
 cancel_out=$(EDA_ROOT="$ROOT" "$ROOT/bin/eda-cancel" abc 2>&1)
 cancel_rc=$?
 assert_eq "2" "$cancel_rc" "eda-cancel: invalid id exit code"
 assert_contains "Invalid JOBID" "$cancel_out" "eda-cancel: invalid id message"
 
-# 8. eda-info 版本
+# 9. eda-info 版本
 version=$(cat "$ROOT/lib/eda/version")
 info_out=$(EDA_ROOT="$ROOT" PATH=/usr/bin:/bin "$ROOT/bin/eda-info")
 assert_contains "EDA_VERSION    : $version" "$info_out" "eda-info: version"
 
-# 9. profile.d 幂等性
+# 10. profile.d 幂等性
 profile_out=$(MODULEPATH=/existing/modulefiles PATH=/usr/bin:/bin sh -c '. "$1/etc/profile.d/eda.sh"; . "$1/etc/profile.d/eda.sh"; printf "%s|%s" "$MODULEPATH" "$PATH"' sh "$ROOT")
 assert_eq "/shared/eda/modulefiles:/existing/modulefiles|/shared/eda/bin:/usr/bin:/bin" "$profile_out" "profile.d: sh idempotent"
 
@@ -146,7 +156,7 @@ else
     echo "SKIP: csh not found"
 fi
 
-# 10. install.sh --dry-run
+# 11. install.sh --dry-run
 install_out=$("$ROOT/install.sh" --dry-run --prefix "$TMP_ROOT/install-prefix")
 assert_contains "DRY-RUN: mkdir -p $TMP_ROOT/install-prefix" "$install_out" "install.sh: dry-run"
 assert_contains "安装完成" "$install_out" "install.sh: completion message"

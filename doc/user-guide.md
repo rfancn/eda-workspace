@@ -267,6 +267,8 @@ eda-submit run_simulation.sh
 eda-submit run_simulation.sh -n 16
 ```
 
+提交后日志写入 `$EDA_LOG_DIR/<脚本名>.<JOBID>.out/err`，可直接用 `eda-log JOBID` 查看。
+
 脚本内部应使用计算节点可访问的绝对路径，不能依赖提交终端的临时目录。
 
 ## 9. Shell 兼容性
