@@ -32,7 +32,13 @@ eda_validate_jobid() {
     eda_is_uint "$1" || eda_die "Invalid JOBID: $1"
 }
 
-# 检查 LSF 是否已加载
+# 检查 LSF 命令是否可用，默认检查 bsub
 eda_require_lsf() {
-    command -v bsub >/dev/null 2>&1 || eda_die "LSF environment variables are not loaded (bsub not found). Initialize the LSF environment first."
+    _eda_cmd=${1:-bsub}
+    command -v "$_eda_cmd" >/dev/null 2>&1 || eda_die "LSF environment variables are not loaded ($_eda_cmd not found). Initialize the LSF environment first."
+}
+
+# 检查 Environment Modules 是否已初始化
+eda_require_module() {
+    command -v module >/dev/null 2>&1 || eda_die "Environment Modules is not initialized."
 }

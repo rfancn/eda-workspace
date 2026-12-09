@@ -6,6 +6,11 @@ if [ -r "$EDA_ROOT/lib/eda/config.sh" ]; then
     . "$EDA_ROOT/lib/eda/config.sh"
 fi
 
+# 读取 EDA 公共函数
+if [ -r "$EDA_ROOT/lib/eda/common.sh" ]; then
+    . "$EDA_ROOT/lib/eda/common.sh"
+fi
+
 FOLLOW=0
 
 if [ "$1" = "-f" ]; then
@@ -21,12 +26,10 @@ fi
 JOBID=$1
 LOG_DIR=${EDA_LOG_DIR:-logs}
 
-case "$JOBID" in
-    ''|*[!0-9]*)
-        echo "Invalid JOBID" >&2
-        exit 2
-        ;;
-esac
+eda_is_uint "$JOBID" || {
+    echo "Invalid JOBID" >&2
+    exit 2
+}
 
 # 查找输出文件
 OUT=""

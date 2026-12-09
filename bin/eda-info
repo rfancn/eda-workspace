@@ -11,6 +11,8 @@ echo "EDA Environment"
 echo "=================================="
 
 echo "EDA_ROOT       : ${EDA_ROOT:-Not set}"
+EDA_VERSION=$(cat "$EDA_ROOT/lib/eda/version" 2>/dev/null)
+echo "EDA_VERSION    : ${EDA_VERSION:-unknown}"
 echo "EDA_APP        : ${EDA_APP:-Not set}"
 echo "LSF_APP        : ${EDA_LSF_APP:-Not set}"
 echo "DEFAULT_CPU    : ${EDA_DEFAULT_NCPU:-Not set}"

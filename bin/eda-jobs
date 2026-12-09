@@ -1,10 +1,12 @@
 #!/bin/sh
 
-if ! command -v bjobs >/dev/null 2>&1; then
-    echo "ERROR: LSF environment variables are not loaded (bjobs not found)."
-    echo "Please initialize the LSF environment first."
-    exit 1
+# 读取 EDA 公共函数
+EDA_ROOT=${EDA_ROOT:-/shared/eda}
+if [ -r "$EDA_ROOT/lib/eda/common.sh" ]; then
+    . "$EDA_ROOT/lib/eda/common.sh"
 fi
+
+eda_require_lsf bjobs
 
 if [ $# -eq 0 ]; then
     exec bjobs

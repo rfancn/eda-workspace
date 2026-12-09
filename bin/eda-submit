@@ -6,6 +6,11 @@ if [ -r "$EDA_ROOT/lib/eda/config.sh" ]; then
     . "$EDA_ROOT/lib/eda/config.sh"
 fi
 
+# 读取 EDA 公共函数
+if [ -r "$EDA_ROOT/lib/eda/common.sh" ]; then
+    . "$EDA_ROOT/lib/eda/common.sh"
+fi
+
 APP=${EDA_LSF_APP:-generic}
 
 if [ $# -lt 1 ]; then
@@ -20,6 +25,8 @@ if [ ! -f "$SCRIPT" ]; then
     echo "ERROR: Script not found: $SCRIPT"
     exit 1
 fi
+
+eda_require_lsf bsub
 
 exec bsub \
     -app "$APP" \

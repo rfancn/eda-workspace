@@ -9,6 +9,11 @@ if [ -r "$EDA_ROOT/lib/eda/config.sh" ]; then
     . "$EDA_ROOT/lib/eda/config.sh"
 fi
 
+# 读取 EDA 公共函数
+if [ -r "$EDA_ROOT/lib/eda/common.sh" ]; then
+    . "$EDA_ROOT/lib/eda/common.sh"
+fi
+
 APP=${EDA_LSF_APP:-generic}
 QUEUE=""
 NCPU=${EDA_DEFAULT_NCPU:-4}
@@ -94,12 +99,10 @@ if [ $# -eq 0 ]; then
 fi
 
 # 校验 CPU 数量
-case "$NCPU" in
-    ''|*[!0-9]*)
-        echo "ERROR: Invalid CPU count" >&2
-        exit 2
-        ;;
-esac
+eda_is_uint "$NCPU" || {
+    echo "ERROR: Invalid CPU count" >&2
+    exit 2
+}
 
 if [ "$NCPU" -lt 1 ]; then
     echo "ERROR: CPU must be >= 1" >&2
@@ -107,11 +110,7 @@ if [ "$NCPU" -lt 1 ]; then
 fi
 
 # 校验 LSF 环境
-if ! command -v bsub >/dev/null 2>&1; then
-    echo "ERROR: LSF environment variables are not loaded (bsub not found)."
-    echo "Please initialize the LSF environment first."
-    exit 1
-fi
+eda_require_lsf bsub
 
 # 创建日志目录
 if [ ! -d "$LOG_DIR" ]; then

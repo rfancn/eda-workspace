@@ -97,11 +97,13 @@ if [ "$FOLLOW" -eq 1 ] && [ "$COUNT_SET" -eq 0 ]; then
     COUNT=0
 fi
 
-if ! command -v bjobs >/dev/null 2>&1; then
-    echo "ERROR: LSF environment variables are not loaded (bjobs not found)." >&2
-    echo "Please initialize the LSF environment first." >&2
-    exit 1
+# 读取 EDA 公共函数
+EDA_ROOT=${EDA_ROOT:-/shared/eda}
+if [ -r "$EDA_ROOT/lib/eda/common.sh" ]; then
+    . "$EDA_ROOT/lib/eda/common.sh"
 fi
+
+eda_require_lsf bjobs
 
 # 采集一次作业快照；eresreq 字段不可用时回退到基础字段
 collect_sample() {

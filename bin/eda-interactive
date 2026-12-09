@@ -6,6 +6,11 @@ if [ -r "$EDA_ROOT/lib/eda/config.sh" ]; then
     . "$EDA_ROOT/lib/eda/config.sh"
 fi
 
+# 读取 EDA 公共函数
+if [ -r "$EDA_ROOT/lib/eda/common.sh" ]; then
+    . "$EDA_ROOT/lib/eda/common.sh"
+fi
+
 APP=${EDA_LSF_INTERACTIVE_APP:-generic}
 QUEUE=${EDA_LSF_INTERACTIVE_QUEUE:-interactive}
 NCPU=${EDA_INTERACTIVE_NCPU:-4}
@@ -38,17 +43,14 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-case "$NCPU" in
-    ''|*[!0-9]*) echo "Invalid CPU count" >&2; exit 2 ;;
-esac
+eda_is_uint "$NCPU" || {
+    echo "Invalid CPU count" >&2
+    exit 2
+}
 
 [ "$NCPU" -ge 1 ] || exit 2
 
-command -v bsub >/dev/null 2>&1 || {
-    echo "ERROR: LSF environment variables are not loaded (bsub not found)." >&2
-    echo "Please initialize the LSF environment first." >&2
-    exit 1
-}
+eda_require_lsf bsub
 
 exec bsub \
     -Is \

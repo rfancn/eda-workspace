@@ -1,3 +1,11 @@
 #!/bin/sh
 
+# 读取 EDA 公共函数
+EDA_ROOT=${EDA_ROOT:-/shared/eda}
+if [ -r "$EDA_ROOT/lib/eda/common.sh" ]; then
+    . "$EDA_ROOT/lib/eda/common.sh"
+fi
+
+eda_require_lsf bqueues
+
 exec bqueues "$@"
