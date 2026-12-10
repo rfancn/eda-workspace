@@ -882,10 +882,11 @@ git commit -m "feat: 提交后回显 jobid 引导命令，追加 best-effort 提
 
 ---
 
-### Task 6: eda-submit 冲突优先 + 公共函数 + 反馈（REVIEW-4/8）
+### Task 6: eda-submit 冲突优先 + 公共函数 + 反馈（REVIEW-4/8）+ Task 5 审查加固
 
 **Files:**
 - Modify: `bin/eda-submit`（整体重写）
+- Modify: `lib/eda/common.sh`（eda_run_bsub 防御加固）
 - Modify: `tests/run.sh`（第 18 节）
 
 - [ ] **Step 1: 写失败测试**
@@ -992,16 +993,28 @@ eda_run_bsub "$LOG_DIR" "$APP" "-" "-" "$SCRIPT $*" bsub "$@" < "$SCRIPT"
 exit $?
 ```
 
+- [ ] **Step 3b: Task 5 审查加固（eda_run_bsub，复用前必做）**
+
+1. 参数守卫（dash 下 shift 越界会终止调用方 shell）：函数体首行加
+   `[ $# -ge 6 ] || { eda_error "eda_run_bsub: insufficient arguments"; return 2; }`。
+2. 空 logdir 保护：审计条件改为 `if [ "$_eda_rc" -eq 0 ] && [ -n "$_eda_logdir" ]; then`。
+3. 审计字段清洗与身份：`_eda_cmd=$(printf '%s' "$_eda_cmd" | tr '\n\r' '  ')`；
+   cwd 用 `${PWD:-$(pwd)}`（同样 tr 清洗）；用户用 `$(id -un 2>/dev/null || printf unknown)`。
+4. 注释「首行形如」改「某行形如」（实现扫描任意行）。
+5. 测试补强：审计断言加 `awk -F'|' 'NF==8 && $4=="spectre" && $5=="8" && $6=="default" && $7=="777"'`；
+   新增函数级用例：rc=0 但无 Job 行 → 审计 jobid=unknown、无引导；
+   Job 行前后有噪声行 → 正确提取、引导一次。
+
 - [ ] **Step 4: 全量测试 + shellcheck**
 
-Run: `sh tests/run.sh && shellcheck -S error bin/eda-submit tests/run.sh`
+Run: `sh tests/run.sh && shellcheck -S error bin/eda-submit lib/eda/common.sh tests/run.sh`
 Expected: Failed: 0（第 6 节既有 eda-submit 断言仍通过：无用户 -o/-J 时注入项照常）。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add bin/eda-submit tests/run.sh
-git commit -m "feat: eda-submit 用户透传选项优先，复用公共校验与提交反馈"
+git add bin/eda-submit lib/eda/common.sh tests/run.sh
+git commit -m "feat: eda-submit 用户透传选项优先；eda_run_bsub 防御加固"
 ```
 
 ---
@@ -1743,6 +1756,11 @@ eda-run --dry-run -n 16 spectre input.scs
 - eda-interactive 增加命令模式用法：`eda-interactive -n 8 -- ./simv +args`。
 - 内存说明改为：`eda-resources` 显示 `bapp -l` 的实时 RES_REQ；LSF 未加载时指路。
 - 作业数组：本期不支持，回归数组请直接用 `bsub -J "name[1-100]"`。
+- 提交审计说明（Task 5 审查建议）：`logs/.eda-submit.log` 每行 8 字段
+  `时间|用户|cwd|app|ncpu|queue|jobid|命令`，命令中的换行/回车清洗为空格，
+  命令本身含 `|` 时以「第 8 字段起余下全部」解析；仅成功提交记录。
+- 流语义说明：`eda-run`/`eda-submit` 捕获 bsub 输出后统一回显到 stdout
+  （stderr 已合并），引导亦在 stdout；脚本若解析 stdout 需知悉。
 
 - [ ] **Step 2: admin-guide 更新**
 
