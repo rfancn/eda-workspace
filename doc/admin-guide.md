@@ -399,6 +399,7 @@ jobid job_name user stat exec_host nreq_slot cpu_used mem memlimit run_time eres
 - `MEM_REQ` 优先取 `memlimit`，否则从 `eresreq` 的 `rusage[mem=...]` 提取。
 - `MEM_REQ` 的语义（每槽或整作业）取决于 `RESOURCE_RESERVE_PER_SLOT`。
 - 如果当前 LSF 版本不支持 `eresreq` 字段，脚本会自动回退到基础字段，此时 `MEM_REQ` 可能显示为 `-`。
+- 基础版 LSF 10.1.0.0（无 fix pack）不支持 `nreq_slot` 与 `mem:12:G`，脚本会自动回退到 LEGACY 格式（`nalloc_slot`、宽度-only `mem`）；此时 `CPU_REQ` 为已分配槽位，而非请求槽位。
 - 当前版本不显示 I/O。LSF 的 `bjobs` 不提供单作业 I/O 统计；如需 I/O，需要在执行节点上用 `pidstat -d` 或 `/proc/<pid>/io` 采集，并要求提交节点能 SSH 到执行节点。该扩展当前未实现。
 
 ## 6. License 资源

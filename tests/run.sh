@@ -1495,6 +1495,52 @@ mv "$TMP_ROOT/nolsf-builtin.saved" "$SRC_NOLSF/etc/lsf/lsb.applications.eda"
 assert_eq "1" "$nolsf_rc" "lsf-apps: missing builtin profile fails"
 assert_contains "Built-in profile missing" "$nolsf_out" "lsf-apps: missing builtin profile message"
 
+# 25. eda-jobtop 兼容基础版 LSF 10.1.0.0（nalloc_slot / 宽度-only 格式回退）
+# 假 bjobs 模拟基础版 10.1.0.0：拒绝 nreq_slot 与 mem:12:G，接受 LEGACY 格式
+JOBTOP_BIN="$TMP_ROOT/jobtop-bin"
+mkdir -p "$JOBTOP_BIN"
+cat > "$JOBTOP_BIN/bjobs" <<'EOF'
+#!/bin/sh
+fmt=""
+prev=""
+for arg in "$@"; do
+    if [ "$prev" = "-o" ]; then
+        fmt=$arg
+    fi
+    prev=$arg
+done
+case "$fmt" in
+    *nreq_slot*)
+        echo "bjobs: <nreq_slot> is not a valid field name" >&2
+        exit 1
+        ;;
+    *:12:G*)
+        echo "bjobs: specified width is incorrect" >&2
+        exit 1
+        ;;
+    *nalloc_slot*)
+        # LEGACY 输出：RUN 行含单位后缀内存（2.0G/4G），PEND 行含纯数值内存（512/1G 中的纯数值）
+        cat <<'OUT'
+12345^sim_job^testuser^RUN^host01^8^1500^2.0G^4G^01:02:03
+67890^sim_pend^testuser^PEND^-^2^0^512^1G^-
+OUT
+        exit 0
+        ;;
+esac
+echo "bjobs: unsupported format" >&2
+exit 1
+EOF
+chmod +x "$JOBTOP_BIN/bjobs"
+jobtop_out=$(PATH="$JOBTOP_BIN:$PATH" EDA_ROOT="$ROOT" USER=testuser \
+    "$ROOT/bin/eda-jobtop" -n 1 -i 1 2>&1)
+jobtop_rc=$?
+assert_eq "0" "$jobtop_rc" "jobtop legacy: fallback succeeds"
+assert_contains "12345" "$jobtop_out" "jobtop legacy: jobid rendered"
+assert_contains "2GB" "$jobtop_out" "jobtop legacy: unit-suffixed mem parsed"
+assert_contains "512MB" "$jobtop_out" "jobtop legacy: plain mem parsed"
+assert_contains "4GB" "$jobtop_out" "jobtop legacy: memlimit parsed"
+assert_contains "Total Running Jobs: 1" "$jobtop_out" "jobtop legacy: running count"
+
 echo
 echo "Passed: $passed"
 echo "Failed: $failed"

@@ -18,8 +18,14 @@ FOLLOW=0
 JOBID=""
 
 # eresreq 放在最后一列，避免资源表达式中的空格影响解析
+# 格式分层：
+#   FULL/BASIC 面向较新 LSF（nreq_slot 为请求槽位，mem:12:G 为宽度:单位格式化）；
+#   LEGACY 面向基础版 LSF 10.1.0.0（无 fix pack）：不支持 nreq_slot 与宽度:单位语法，
+#   改用 nalloc_slot（已分配槽位）；宽度-only 的 mem 输出 LSF 默认单位，由 awk to_mb 解析。
+# 注意 LEGACY 下 CPU_REQ 语义为已分配槽位，PEND 作业可能显示 0 或 -。
 FORMAT_FULL="jobid job_name user stat exec_host nreq_slot cpu_used mem:12:G memlimit:12:G run_time eresreq delimiter='^'"
 FORMAT_BASIC="jobid job_name user stat exec_host nreq_slot cpu_used mem:12:G memlimit:12:G run_time delimiter='^'"
+FORMAT_LEGACY="jobid job_name user stat exec_host nalloc_slot cpu_used mem:12 memlimit:12 run_time delimiter='^'"
 
 usage() {
     cat <<EOF
@@ -107,14 +113,17 @@ fi
 
 eda_require_lsf bjobs
 
-# 采集一次作业快照；eresreq 字段不可用时回退到基础字段
+# 采集一次作业快照；按 FULL → BASIC → LEGACY 逐级回退，
+# 以兼容不支持 nreq_slot / 宽度:单位语法的旧版 LSF（如基础版 10.1.0.0）
 collect_sample() {
     if [ -n "$JOBID" ]; then
         bjobs -noheader -o "$FORMAT_FULL" "$JOBID" 2>/dev/null && return 0
-        bjobs -noheader -o "$FORMAT_BASIC" "$JOBID" 2>/dev/null
+        bjobs -noheader -o "$FORMAT_BASIC" "$JOBID" 2>/dev/null && return 0
+        bjobs -noheader -o "$FORMAT_LEGACY" "$JOBID" 2>/dev/null
     else
         bjobs -u "$USER" -noheader -o "$FORMAT_FULL" 2>/dev/null && return 0
-        bjobs -u "$USER" -noheader -o "$FORMAT_BASIC" 2>/dev/null
+        bjobs -u "$USER" -noheader -o "$FORMAT_BASIC" 2>/dev/null && return 0
+        bjobs -u "$USER" -noheader -o "$FORMAT_LEGACY" 2>/dev/null
     fi
 }
 
