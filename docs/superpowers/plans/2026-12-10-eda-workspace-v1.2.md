@@ -1039,10 +1039,11 @@ git commit -m "feat: eda-submit 用户透传选项优先；eda_run_bsub 防御�
 
 ---
 
-### Task 7: eda-interactive 命令模式（A5-②）
+### Task 7: eda-interactive 命令模式（A5-②）+ Task 6 复审跟进
 
 **Files:**
 - Modify: `bin/eda-interactive`（整体重写）
+- Modify: `lib/eda/common.sh`（审计 app 字段清洗）
 - Modify: `tests/run.sh`（第 19 节）
 
 - [ ] **Step 1: 写失败测试**
@@ -1178,16 +1179,23 @@ exec bsub \
     "${SHELL:-/bin/bash}" -l
 ```
 
+- [ ] **Step 3b: Task 6 复审跟进（小项）**
+
+1. common.sh 审计 app 字段清洗（与 cwd 一致）：
+   `_eda_app=$(printf '%s' "$_eda_app" | tr '\n\r|' '   ')`；
+   测试：eda_run_bsub 传 APP='x|y' → 审计 NF==8 且 $4='x y'。
+2. eda-interactive 两处 `-cwd` 统一用 `${PWD:-$(pwd)}`。
+
 - [ ] **Step 4: 全量测试 + shellcheck**
 
-Run: `sh tests/run.sh && shellcheck -S error bin/eda-interactive tests/run.sh`
+Run: `sh tests/run.sh && shellcheck -S error bin/eda-interactive lib/eda/common.sh tests/run.sh`
 Expected: Failed: 0。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add bin/eda-interactive tests/run.sh
-git commit -m "feat: eda-interactive 支持 -- 命令模式，GUI 保护对命令生效"
+git add bin/eda-interactive lib/eda/common.sh tests/run.sh
+git commit -m "feat: eda-interactive 支持 -- 命令模式；审计 app 字段清洗"
 ```
 
 ---
