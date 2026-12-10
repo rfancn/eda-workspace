@@ -2,6 +2,41 @@
 
 本文件记录 EDA Workspace 的重要变更。
 
+## [1.2.0] - 2026-12-10
+
+### Added
+
+- 策略按提交命令名解析（`EDA_APP_COMMANDS`），修复混载 module 的 GUI 误拦与策略错位
+- `eda-run` 提交前预检：命令存在性、LSF profile 已定义
+- 提交后回显 jobid 与下一步引导（`eda-log -f` / `eda-jobtop` / `eda-cancel`）
+- `--dry-run` 输出引号安全、可复制执行的完整 bsub 命令（命令桥）
+- 命令参数单引号安全转义，含空格/引号参数不再被二次拆分
+- `eda-interactive -- <cmd>` 命令模式，GUI 保护对命令生效
+- 提交审计：`$EDA_LOG_DIR/.eda-submit.log`（best-effort，不阻塞提交）
+- `site/` 站点定制层：`env.sh|csh` 全局环境 + `site/modulefiles` 同名遮蔽/扩展
+- `etc/lsf/lsb.applications.eda` 内置 6 个 LSF profile；`install.sh --with-lsf-apps` 幂等 `#INCLUDE` 接入
+- `eda-resources` 内存显示改读 `bapp -l` 运行时值
+
+### Changed
+
+- 配置优先级修复：apps.d 正确覆盖 eda.conf（先 apps.d 后 eda.conf）
+- `eda-submit` 用户透传 `-app/-cwd/-J/-o/-e` 优先于注入项
+- `eda-log` 本地日志命中时跳过 bjobs 查询
+- install.sh：失败即报错退出、包属目录整体替换无残留、doc/tests 权限补全、site 骨架
+- install.sh：`--prefix` 必须为绝对路径并规范化（折叠重复斜杠、拒绝 `.`/`..` 分量），`rm -rf` 仅作用于包属子目录
+- `--with-lsf-apps` 安全加固：异路径 `#INCLUDE` 报错交人工处理，`mktemp` 临时文件防符号链接，备份保留目标权限与属主（新建 644）
+- `eda/base` 尊重 `EDA_ROOT` 环境变量（`--prefix` 安装不再被破坏）
+- 公共库缺失明确报错；GUI/校验/日志目录逻辑收敛至 `common.sh`
+
+### Removed
+
+- `EDA_DEFAULT_MEM` 提示变量（内存真相在 LSF profile）
+
+### Fixed
+
+- 测试清理继承的 `EDA_*` 环境，开发者环境结果与 CI 一致
+- admin-guide 交互式 CPU 变量名错误（`EDA_INTERACTIVE_NCPU`）
+
 ## [1.1.0] - 2026-12-09
 
 ### Added

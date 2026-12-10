@@ -7,6 +7,13 @@
 - 统一命令：`eda-run`、`eda-interactive`、`eda-jobs`、`eda-log`、`eda-jobtop` 等
 - POSIX Shell 实现，兼容 Bash、C Shell 和 ETX 会话
 - Modulefile 只负责软件环境，默认策略集中在 `etc/eda.conf` 和 `etc/apps.d`
+- 策略按提交命令名解析（`EDA_APP_COMMANDS`），混载 module 不再误拦 GUI 或错用策略
+- 提交前预检命令与 LSF profile，提交后回显 jobid 和下一步引导
+- `--dry-run` 命令桥：输出引号安全、可直接复制执行的完整 bsub 命令
+- 命令参数安全转义，含空格/引号的参数不会被二次拆分
+- 提交审计：`$EDA_LOG_DIR/.eda-submit.log`（best-effort，不阻塞提交）
+- `site/` 站点定制层：全局环境变量 + 同名 modulefile 遮蔽/扩展
+- 内置 6 个 LSF Application Profile，`install.sh --with-lsf-apps` 幂等接入 `#INCLUDE`
 - 支持 `/etc/profile.d` 全局初始化，用户不需要手动 `module use`
 - GUI 应用（Virtuoso、Verdi）默认阻止通过批处理提交
 - 内置安装脚本、测试和完整的用户/管理员文档
@@ -28,8 +35,10 @@ lib/eda/             # 公共函数、配置读取、版本
 etc/
 ├── eda.conf         # 全局默认策略
 ├── apps.d/          # 各应用默认策略
+├── lsf/             # 内置 LSF Application Profile
 └── profile.d/       # 登录环境初始化（eda.sh / eda.csh）
 modulefiles/         # EDA 软件环境模块
+site/                # 站点定制层（安装时创建骨架）
 doc/                 # 用户指南和管理员指南
 tests/               # 自动化测试
 install.sh           # 安装脚本
@@ -41,6 +50,12 @@ install.sh           # 安装脚本
 
 ```sh
 sudo ./install.sh --prefix /shared/eda --with-profile
+```
+
+需要把内置 LSF Application Profile 接入集群时，追加 `--with-lsf-apps`（需要 LSF conf 写权限，接入后由 LSF 管理员执行 `badmin reconfig`）：
+
+```sh
+sudo ./install.sh --prefix /shared/eda --with-profile --with-lsf-apps
 ```
 
 如果不需要自动安装 `/etc/profile.d` loader，可以手动部署：
@@ -115,8 +130,10 @@ eda-jobtop -f
 
 - `modulefiles/`：软件安装路径、版本和 Module 环境
 - `etc/eda.conf`：全局默认策略，例如日志目录和交互式作业默认资源
-- `etc/apps.d/<app>.conf`：各应用默认策略，例如 LSF Profile、默认 CPU/内存和作业类型
+- `etc/apps.d/<app>.conf`：各应用默认策略，例如 LSF Profile、默认 CPU 和作业类型
+- `etc/lsf/lsb.applications.eda`：内置 LSF Application Profile
 - `etc/profile.d/`：登录环境初始化
+- `site/`：站点定制层（`env.sh|csh` 全局环境、`modulefiles/` 同名遮蔽）
 - `lib/eda/`：公共 Shell 函数和配置读取
 
 优先级：
