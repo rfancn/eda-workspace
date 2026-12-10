@@ -151,7 +151,7 @@ unset _arg
 set -- \
     -app "$APP" \
     -n "$NCPU" \
-    -cwd "$PWD" \
+    -cwd "${PWD:-$(pwd)}" \
     -J "$JOB_NAME" \
     -o "$LOG_DIR/$JOB_NAME.%J.out" \
     -e "$LOG_DIR/$JOB_NAME.%J.err"
@@ -164,7 +164,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     printf '%s\n' "LSF Application : $APP"
     printf '%s\n' "Queue           : ${QUEUE:-Profile default}"
     printf '%s\n' "CPU             : $NCPU"
-    printf '%s\n' "Working dir     : $PWD"
+    printf '%s\n' "Working dir     : ${PWD:-$(pwd)}"
     printf '%s\n' "Log directory   : $LOG_DIR"
     printf '\n'
     # 完整命令行：全部参数 shell 转义，可直接复制执行。

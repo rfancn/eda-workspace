@@ -1199,6 +1199,8 @@ cp -a "$ROOT/bin" "$ROOT/lib" "$ROOT/modulefiles" "$ROOT/doc" "$ROOT/etc" "$ROOT
 "$INPLACE_ROOT/install.sh" --prefix "$INPLACE_ROOT" >/dev/null 2>&1
 assert_eq "0" "$?" "install: in-place prefix exits 0"
 if [ -f "$INPLACE_ROOT/bin/eda-run" ]; then pass "install: in-place package intact"; else fail "install: in-place package intact"; fi
+# 就地安装同样需要创建 site 站点层骨架
+if [ -d "$INPLACE_ROOT/site/modulefiles" ]; then pass "install: in-place site skeleton created"; else fail "install: in-place site skeleton created"; fi
 ln -s "$INPLACE_ROOT" "$TMP_ROOT/repo-link"
 "$INPLACE_ROOT/install.sh" --prefix "$TMP_ROOT/repo-link" >/dev/null 2>&1
 assert_eq "0" "$?" "install: symlink-equal prefix exits 0"

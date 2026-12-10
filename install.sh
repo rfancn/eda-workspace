@@ -158,9 +158,6 @@ if [ "$SCRIPT_DIR_CANON" != "$PREFIX_CANON" ]; then
         done
     fi
 
-    # site 站点层骨架：只创建，永不覆盖内容
-    run mkdir -p "$PREFIX/site/modulefiles"
-
     # profile.d 属于代码，始终更新
     for f in "$SCRIPT_DIR"/etc/profile.d/*; do
         [ -e "$f" ] || continue
@@ -171,6 +168,9 @@ if [ "$SCRIPT_DIR_CANON" != "$PREFIX_CANON" ]; then
 else
     echo "安装目录与源目录相同，跳过复制。"
 fi
+
+# site 站点层骨架：就地与异地安装均需创建，只创建，永不覆盖内容
+run mkdir -p "$PREFIX/site/modulefiles"
 
 if [ "$DRY_RUN" -eq 0 ]; then
     for f in "$PREFIX"/bin/*; do

@@ -125,7 +125,7 @@ eda-interactive [options]
 | --- | --- | --- |
 | `-n, --cpu` | CPU 数量 | `etc/eda.conf`（默认 4） |
 | `-q, --queue` | 队列 | `etc/eda.conf`（默认 `interactive`） |
-| `--app` | Application Profile | `etc/eda.conf`（默认 `generic`） |
+| `--app` | Application Profile | 命令模式：解析后应用的 `EDA_LSF_APP`（如 `simv`→`vcs`）；Shell 模式：`etc/eda.conf` 的交互默认（默认 `generic`） |
 
 示例：
 
