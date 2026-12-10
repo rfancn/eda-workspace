@@ -167,7 +167,7 @@ eda_run_bsub() {
         printf '\n'
         printf '%s\n' "Next steps:"
         printf '%s\n' "  eda-log -f $_eda_jobid     # view output in real time"
-        printf '%s\n' "  eda-top $_eda_jobid     # view CPU / memory usage"
+        printf '%s\n' "  eda-top $_eda_jobid        # view CPU / memory usage"
         printf '%s\n' "  eda-cancel $_eda_jobid     # cancel job"
     fi
     return "$_eda_rc"
