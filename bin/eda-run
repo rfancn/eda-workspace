@@ -3,7 +3,6 @@
 # EDA 作业提交
 # 兼容 Bash / C Shell 用户
 
-# 读取 EDA 公共函数（安装不完整时立即报错）
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
 if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
     echo "ERROR: Incomplete installation: $EDA_ROOT/lib/eda/common.sh not found" >&2
@@ -11,17 +10,11 @@ if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
 fi
 . "$EDA_ROOT/lib/eda/common.sh"
 
-# 读取站点策略配置
-if [ ! -r "$EDA_ROOT/lib/eda/config.sh" ]; then
-    eda_die "Incomplete installation: $EDA_ROOT/lib/eda/config.sh not found"
-fi
-. "$EDA_ROOT/lib/eda/config.sh"
-
-APP=${EDA_LSF_APP:-generic}
+NCPU_OVERRIDE=""
 QUEUE=""
-NCPU=${EDA_DEFAULT_NCPU:-4}
 JOB_NAME=""
-LOG_DIR=${EDA_LOG_DIR:-logs}
+LOG_OVERRIDE=""
+APP_OVERRIDE=""
 DRY_RUN=0
 
 usage() {
@@ -35,7 +28,7 @@ Options:
   -J, --name NAME   Job name
   -o, --log DIR     Log directory
       --app NAME    LSF application profile
-      --dry-run     Show submission command
+      --dry-run     Print copy-pasteable bsub command
   -h, --help        Show help
 
 Examples:
@@ -49,130 +42,109 @@ while [ $# -gt 0 ]; do
     case "$1" in
         -n|--cpu)
             [ $# -ge 2 ] || { usage; exit 2; }
-            NCPU=$2
-            shift 2
-            ;;
+            NCPU_OVERRIDE=$2; shift 2 ;;
         -q|--queue)
             [ $# -ge 2 ] || { usage; exit 2; }
-            QUEUE=$2
-            shift 2
-            ;;
+            QUEUE=$2; shift 2 ;;
         -J|--name)
             [ $# -ge 2 ] || { usage; exit 2; }
-            JOB_NAME=$2
-            shift 2
-            ;;
+            JOB_NAME=$2; shift 2 ;;
         -o|--log)
             [ $# -ge 2 ] || { usage; exit 2; }
-            LOG_DIR=$2
-            shift 2
-            ;;
+            LOG_OVERRIDE=$2; shift 2 ;;
         --app)
             [ $# -ge 2 ] || { usage; exit 2; }
-            APP=$2
-            shift 2
-            ;;
+            APP_OVERRIDE=$2; shift 2 ;;
         --dry-run)
-            DRY_RUN=1
-            shift
-            ;;
+            DRY_RUN=1; shift ;;
         -h|--help)
-            usage
-            exit 0
-            ;;
+            usage; exit 0 ;;
         --)
-            shift
-            break
-            ;;
+            shift; break ;;
         -*)
-            echo "ERROR: Unknown option: $1" >&2
-            usage
-            exit 2
-            ;;
+            eda_error "Unknown option: $1"; usage; exit 2 ;;
         *)
-            break
-            ;;
+            break ;;
     esac
 done
 
-# 校验命令
 if [ $# -eq 0 ]; then
     usage
     exit 2
 fi
 
-# 校验 CPU 数量
-eda_is_uint "$NCPU" || {
-    echo "ERROR: Invalid CPU count" >&2
-    exit 2
-}
-
-if [ "$NCPU" -lt 1 ]; then
-    echo "ERROR: CPU must be >= 1" >&2
-    exit 2
+# 命令预检：bsub 继承提交环境，本地 PATH 没有的命令在节点上也会失败
+if ! command -v "$1" >/dev/null 2>&1; then
+    eda_error "Command not found in PATH: $1"
+    echo "Did you forget to load the software module? Try:" >&2
+    echo "  eda-apps    # list available software" >&2
+    echo "  module load <vendor>/<app>/<version>" >&2
+    echo "If the command only exists on compute nodes, use bsub directly." >&2
+    exit 1
 fi
 
-# 校验 Application Profile
-case "$APP" in
-    ''|*[!A-Za-z0-9._-]*)
-        echo "ERROR: Invalid application profile: $APP" >&2
-        exit 2
-        ;;
-esac
+# 策略跟命令走：按命令名解析应用，解析不到回退 EDA_APP（module 上下文）
+EDA_RESOLVED_APP=$(eda_resolve_app "$(basename "$1")")
+if [ -n "$EDA_RESOLVED_APP" ]; then
+    EDA_APP=$EDA_RESOLVED_APP
+fi
 
-# 校验队列
+# 读取站点策略配置（必须在应用解析之后）
+if [ ! -r "$EDA_ROOT/lib/eda/config.sh" ]; then
+    eda_die "Incomplete installation: $EDA_ROOT/lib/eda/config.sh not found"
+fi
+. "$EDA_ROOT/lib/eda/config.sh"
+
+APP=${APP_OVERRIDE:-${EDA_LSF_APP:-generic}}
+NCPU=${NCPU_OVERRIDE:-${EDA_DEFAULT_NCPU:-4}}
+LOG_DIR=${LOG_OVERRIDE:-${EDA_LOG_DIR:-logs}}
+
+eda_validate_cpu "$NCPU"
+eda_validate_profile "$APP"
 if [ -n "$QUEUE" ]; then
-    case "$QUEUE" in
-        *[!A-Za-z0-9._-]*)
-            echo "ERROR: Invalid queue name: $QUEUE" >&2
-            exit 2
-            ;;
-    esac
+    eda_validate_queue "$QUEUE"
 fi
 
-# 作业名称
 if [ -z "$JOB_NAME" ]; then
     JOB_NAME=$(basename "$1")
 fi
-
 case "$JOB_NAME" in
     ''|*[!A-Za-z0-9._-]*|-*)
-        echo "ERROR: Invalid job name: $JOB_NAME" >&2
+        eda_error "Invalid job name: $JOB_NAME"
         echo "Use only letters, digits, dot, underscore, and hyphen; must not start with '-'." >&2
         exit 2
         ;;
 esac
 
-# GUI 应用不应通过批处理提交
-if [ "${EDA_JOB_TYPE:-}" = "gui" ]; then
-    echo "ERROR: ${EDA_APP:-This application} is a GUI application (EDA_JOB_TYPE=gui)." >&2
-    echo "Use an ETX session instead, or set EDA_JOB_TYPE=batch to override." >&2
-    exit 1
-fi
-
-# 校验 LSF 环境
+eda_guard_gui
 eda_require_lsf bsub
 
-# 创建日志目录
-if [ ! -d "$LOG_DIR" ]; then
-    mkdir -p "$LOG_DIR" || exit 1
+# profile 预检（dry-run 跳过，保持离线可用）
+if [ "$DRY_RUN" -eq 0 ]; then
+    eda_require_profile "$APP"
 fi
 
-if [ ! -w "$LOG_DIR" ]; then
-    echo "ERROR: Log directory is not writable: $LOG_DIR" >&2
-    exit 1
-fi
+eda_prepare_logdir "$LOG_DIR"
 
-# 组装 LSF 命令
+# 命令参数安全转义：bsub 拼接后经 sh -c 解析还原为原始 argv
+CMD_QUOTED=""
+for _arg in "$@"; do
+    if [ -n "$CMD_QUOTED" ]; then
+        CMD_QUOTED="$CMD_QUOTED $(eda_quote "$_arg")"
+    else
+        CMD_QUOTED=$(eda_quote "$_arg")
+    fi
+done
+unset _arg
+
+# 组装 bsub 选项（选项值以 argv 传递，不经 shell 二次解析，无需转义）
 set -- \
     -app "$APP" \
     -n "$NCPU" \
     -cwd "$PWD" \
     -J "$JOB_NAME" \
     -o "$LOG_DIR/$JOB_NAME.%J.out" \
-    -e "$LOG_DIR/$JOB_NAME.%J.err" \
-    "$@"
-
+    -e "$LOG_DIR/$JOB_NAME.%J.err"
 if [ -n "$QUEUE" ]; then
     set -- -q "$QUEUE" "$@"
 fi
@@ -183,7 +155,14 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "CPU             : $NCPU"
     echo "Working dir     : $PWD"
     echo "Log directory   : $LOG_DIR"
-    echo "Command         : $*"
+    echo
+    # 完整命令行：全部参数 shell 转义，可直接复制、追加 bsub 参数后执行
+    # 命令整体作为单个 shell 参数（与真实提交路径一致）：bsub 拼接后交 sh -c 还原原始 argv
+    BSUB_LINE="bsub -app $(eda_quote "$APP") -n $(eda_quote "$NCPU") -cwd $(eda_quote "$PWD") -J $(eda_quote "$JOB_NAME") -o $(eda_quote "$LOG_DIR/$JOB_NAME.%J.out") -e $(eda_quote "$LOG_DIR/$JOB_NAME.%J.err")"
+    if [ -n "$QUEUE" ]; then
+        BSUB_LINE="$BSUB_LINE -q $(eda_quote "$QUEUE")"
+    fi
+    echo "$BSUB_LINE $(eda_quote "$CMD_QUOTED")"
     exit 0
 fi
 
@@ -191,4 +170,4 @@ echo "Submitting EDA job..."
 echo "Application: $APP"
 echo "CPU: $NCPU"
 
-exec bsub "$@"
+exec bsub "$@" "$CMD_QUOTED"

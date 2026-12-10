@@ -91,7 +91,9 @@ eda_prepare_logdir() {
 }
 
 # 按命令名解析应用策略：匹配 apps.d 各配置的 EDA_APP_COMMANDS。
-# 返回首个匹配的 app 名；无匹配输出空。命令名不得跨应用重复。
+# 调用方需传入命令的 basename。
+# 无匹配也返回 0（输出空），调用方以输出是否为空判断。
+# 返回首个匹配的 app 名；命令名不得跨应用重复。
 eda_resolve_app() {
     _eda_cmd_name=$1
     for _eda_conf in "$EDA_ROOT"/etc/apps.d/*.conf; do
@@ -108,4 +110,23 @@ eda_resolve_app() {
         fi
     done
     return 0
+}
+
+# 预检 application profile 已在 LSF 定义。
+# 实测 bapp 对未定义 profile 也返回 0，必须检查输出内容。
+# bapp 不可用时跳过（LSF 环境缺失由 eda_require_lsf 负责报错）。
+eda_require_profile() {
+    command -v bapp >/dev/null 2>&1 || return 0
+    _eda_bapp_out=$(bapp -l "$1" 2>/dev/null)
+    case "$_eda_bapp_out" in
+        *"No application profiles"*|*"not found"*|*"No such application"*)
+            _eda_bapp_out=""
+            ;;
+    esac
+    if [ -z "$_eda_bapp_out" ] || ! printf '%s\n' "$_eda_bapp_out" | grep -qw -- "$1"; then
+        eda_error "Application profile '$1' is not defined in LSF."
+        echo "Ask your LSF admin to add it (doc/admin-guide.md section 5)," >&2
+        echo "or deploy with: install.sh --with-lsf-apps" >&2
+        exit 1
+    fi
 }

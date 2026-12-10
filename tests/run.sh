@@ -47,7 +47,7 @@ assert_contains() {
 }
 
 # 1. Shell 语法
-for f in "$ROOT"/bin/* "$ROOT"/lib/eda/*.sh "$ROOT"/etc/profile.d/eda.sh "$ROOT"/install.sh "$ROOT"/tests/run.sh; do
+for f in "$ROOT"/bin/* "$ROOT"/lib/eda/*.sh "$ROOT"/etc/apps.d/*.conf "$ROOT"/etc/profile.d/eda.sh "$ROOT"/install.sh "$ROOT"/tests/run.sh; do
     [ -e "$f" ] || continue
     if sh -n "$f" 2>/dev/null; then
         pass "syntax: ${f#$ROOT/}"
@@ -110,11 +110,16 @@ cat > "$FAKEBIN/bsub" <<'EOF'
 echo "FAKE_BSUB: $*"
 EOF
 chmod +x "$FAKEBIN/bsub"
+# 命令预检要求提交的命令存在于 PATH，提供假 EDA 命令供既有用例使用
+for c in spectre virtuoso vcs; do
+    printf '#!/bin/sh\nexit 0\n' > "$FAKEBIN/$c"
+    chmod +x "$FAKEBIN/$c"
+done
 
 run_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run -n 16 -J testjob -o "$TMP_ROOT/logs" spectre input.scs)
-assert_contains "-app spectre" "$run_out" "eda-run: app profile"
-assert_contains "-n 16" "$run_out" "eda-run: cpu"
-assert_contains "-J testjob" "$run_out" "eda-run: job name"
+assert_contains "-app 'spectre'" "$run_out" "eda-run: app profile"
+assert_contains "-n '16'" "$run_out" "eda-run: cpu"
+assert_contains "-J 'testjob'" "$run_out" "eda-run: job name"
 assert_contains "$TMP_ROOT/logs/testjob.%J.out" "$run_out" "eda-run: log path"
 
 # 6. eda-submit 日志路径
@@ -128,7 +133,7 @@ assert_contains "$TMP_ROOT/submit-logs/job.sh.%J.out" "$submit_out" "eda-submit:
 assert_contains "$TMP_ROOT/submit-logs/job.sh.%J.err" "$submit_out" "eda-submit: err log"
 
 # 7. GUI 作业保护
-gui_out=$(EDA_ROOT="$ROOT" EDA_APP=virtuoso "$ROOT/bin/eda-run" --dry-run -J guidemo -o "$TMP_ROOT/logs" virtuoso 2>&1)
+gui_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=virtuoso "$ROOT/bin/eda-run" --dry-run -J guidemo -o "$TMP_ROOT/logs" virtuoso 2>&1)
 gui_rc=$?
 assert_eq "1" "$gui_rc" "eda-run: GUI guard exit code"
 assert_contains "GUI application" "$gui_out" "eda-run: GUI guard message"
@@ -309,6 +314,79 @@ for _f in "$ROOT"/bin/eda-*; do
 done
 _out=$(EDA_ROOT="$TMP_ROOT/broken-install" "$ROOT/bin/eda-jobtop" --bogus </dev/null 2>&1)
 assert_eq "1" "$?" "missing lib: jobtop reports install error before usage"
+
+# 16. eda-run 预检 / 转义 / dry-run 命令桥
+cat > "$FAKEBIN/bapp" <<'EOF'
+#!/bin/sh
+if [ "$1" = "-l" ] && [ "$2" = "spectre" ]; then
+    echo "Application Name: spectre"
+    echo "RES_REQ: rusage[mem=2000]"
+    exit 0
+fi
+echo "No application profiles found."
+exit 0
+EOF
+chmod +x "$FAKEBIN/bsub" "$FAKEBIN/bapp" 2>/dev/null
+cat > "$FAKEBIN/bsub" <<'EOF'
+#!/bin/sh
+echo "FAKE_BSUB: $*"
+echo "Job <12345> is submitted to queue <normal>."
+EOF
+chmod +x "$FAKEBIN/bsub"
+
+# 命令不存在 → 硬报错
+notfound_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" definitely_missing_cmd arg 2>&1)
+notfound_rc=$?
+assert_eq "1" "$notfound_rc" "precheck: missing command exit"
+assert_contains "Command not found in PATH" "$notfound_out" "precheck: missing command message"
+
+# profile 未定义 → 报错指路（fake bapp 对 generic 返回 No application profiles）
+noprof_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" -J t1 -o "$TMP_ROOT/logs" /bin/echo hi 2>&1)
+noprof_rc=$?
+assert_eq "1" "$noprof_rc" "precheck: undefined profile exit"
+assert_contains "not defined in LSF" "$noprof_out" "precheck: undefined profile message"
+
+# dry-run 跳过 bapp 预检（PATH 无 bapp 也可用），输出引号安全完整命令
+bridge_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run -n 16 -J testjob -o "$TMP_ROOT/logs" /bin/echo "a b" "it's" 2>&1)
+assert_contains "-app 'spectre'" "$bridge_out" "bridge: quoted app"
+assert_contains "-n '16'" "$bridge_out" "bridge: quoted cpu"
+assert_contains "'a b'" "$bridge_out" "bridge: space arg quoted"
+# 末行可被 sh 解析
+printf '%s\n' "$bridge_out" | tail -n 1 > "$TMP_ROOT/bridge_cmd.sh"
+if sh -n "$TMP_ROOT/bridge_cmd.sh" 2>/dev/null; then pass "bridge: last line parseable"; else fail "bridge: last line parseable"; fi
+
+# 末行实际执行：fake bsub 按 LSF 语义用空格拼接命令尾部后交 sh -c，argv 应完整还原
+mkdir -p "$TMP_ROOT/bridge-bin"
+cat > "$TMP_ROOT/bridge-bin/bsub" <<'EOF'
+#!/bin/sh
+# 跳过选项，余下参数即命令串（真实 bsub 以空格拼接后交 sh -c）
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -app|-n|-cwd|-J|-o|-e|-q) shift 2 ;;
+        *) break ;;
+    esac
+done
+last="$*"
+eval "set -- $last"
+echo "BRIDGE_ARGC=$# BRIDGE_ARG1=$1 BRIDGE_ARG2=$2 BRIDGE_ARG3=$3"
+EOF
+chmod +x "$TMP_ROOT/bridge-bin/bsub"
+bridge_run=$(PATH="$TMP_ROOT/bridge-bin:$FAKEBIN:$PATH" sh "$TMP_ROOT/bridge_cmd.sh" 2>&1)
+assert_contains "BRIDGE_ARGC=3 BRIDGE_ARG1=/bin/echo BRIDGE_ARG2=a b BRIDGE_ARG3=it's" "$bridge_run" "bridge: executed argv roundtrip"
+
+# 真实提交：fake bsub 收到的命令参数转义正确（eval 还原）
+cat > "$FAKEBIN/bsub" <<'EOF'
+#!/bin/sh
+# 最后一个参数是转义后的命令串（含命令本身），eval 还原后打印 argc
+last=""
+for a in "$@"; do last=$a; done
+eval "set -- $last"
+echo "ARGC=$# ARG1=$1 ARG2=$2 ARG3=$3"
+echo "Job <12345> is submitted to queue <normal>."
+EOF
+chmod +x "$FAKEBIN/bsub"
+quote_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -J tq -o "$TMP_ROOT/logs" /bin/echo "a b" "it's" 2>&1)
+assert_contains "ARGC=3 ARG1=/bin/echo ARG2=a b ARG3=it's" "$quote_out" "quote: bsub argv roundtrip"
 
 echo
 echo "Passed: $passed"
