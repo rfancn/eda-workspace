@@ -318,15 +318,22 @@ assert_eq "1" "$?" "missing lib: jobtop reports install error before usage"
 # 16. eda-run 预检 / 转义 / dry-run 命令桥
 cat > "$FAKEBIN/bapp" <<'EOF'
 #!/bin/sh
-if [ "$1" = "-l" ] && [ "$2" = "spectre" ]; then
-    echo "Application Name: spectre"
-    echo "RES_REQ: rusage[mem=2000]"
-    exit 0
+if [ "$1" = "-l" ]; then
+    case "$2" in
+        spectre|vcs)
+            echo "Application Name: $2"
+            echo "RES_REQ: rusage[mem=2000]"
+            exit 0
+            ;;
+    esac
 fi
 echo "No application profiles found."
 exit 0
 EOF
 chmod +x "$FAKEBIN/bsub" "$FAKEBIN/bapp" 2>/dev/null
+# vcs 的第二个命令名 simv（用于 eda-run 级映射集成测试）
+printf '#!/bin/sh\nexit 0\n' > "$FAKEBIN/simv"
+chmod +x "$FAKEBIN/simv"
 cat > "$FAKEBIN/bsub" <<'EOF'
 #!/bin/sh
 echo "FAKE_BSUB: $*"
@@ -346,11 +353,14 @@ noprof_rc=$?
 assert_eq "1" "$noprof_rc" "precheck: undefined profile exit"
 assert_contains "not defined in LSF" "$noprof_out" "precheck: undefined profile message"
 
-# dry-run 跳过 bapp 预检（PATH 无 bapp 也可用），输出引号安全完整命令
-bridge_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run -n 16 -J testjob -o "$TMP_ROOT/logs" /bin/echo "a b" "it's" 2>&1)
+# dry-run 输出完整命令：反斜杠/双引号/$ 字面量必须保真（printf 不得解释转义）
+bridge_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run -n 16 -J testjob -o "$TMP_ROOT/logs" /bin/echo "a b" "it's" 'd"q' 'a\cb' '\n' '$HOME' 2>&1)
 assert_contains "-app 'spectre'" "$bridge_out" "bridge: quoted app"
 assert_contains "-n '16'" "$bridge_out" "bridge: quoted cpu"
 assert_contains "'a b'" "$bridge_out" "bridge: space arg quoted"
+assert_contains "'a\\cb'" "$bridge_out" "bridge: backslash-c preserved"
+assert_contains "'\\n'" "$bridge_out" "bridge: backslash-n preserved"
+assert_contains "'\$HOME'" "$bridge_out" "bridge: dollar literal"
 # 末行可被 sh 解析
 printf '%s\n' "$bridge_out" | tail -n 1 > "$TMP_ROOT/bridge_cmd.sh"
 if sh -n "$TMP_ROOT/bridge_cmd.sh" 2>/dev/null; then pass "bridge: last line parseable"; else fail "bridge: last line parseable"; fi
@@ -368,25 +378,100 @@ while [ $# -gt 0 ]; do
 done
 last="$*"
 eval "set -- $last"
-echo "BRIDGE_ARGC=$# BRIDGE_ARG1=$1 BRIDGE_ARG2=$2 BRIDGE_ARG3=$3"
+echo "BRIDGE_ARGC=$#"
+i=0
+for a in "$@"; do i=$((i+1)); printf 'BRIDGE_ARG%s=<%s>\n' "$i" "$a"; done
 EOF
 chmod +x "$TMP_ROOT/bridge-bin/bsub"
 bridge_run=$(PATH="$TMP_ROOT/bridge-bin:$FAKEBIN:$PATH" sh "$TMP_ROOT/bridge_cmd.sh" 2>&1)
-assert_contains "BRIDGE_ARGC=3 BRIDGE_ARG1=/bin/echo BRIDGE_ARG2=a b BRIDGE_ARG3=it's" "$bridge_run" "bridge: executed argv roundtrip"
+assert_contains "BRIDGE_ARGC=7" "$bridge_run" "bridge: executed argc"
+assert_contains "BRIDGE_ARG1=</bin/echo>" "$bridge_run" "bridge: executed arg1"
+assert_contains "BRIDGE_ARG2=<a b>" "$bridge_run" "bridge: executed space arg"
+assert_contains "BRIDGE_ARG3=<it's>" "$bridge_run" "bridge: executed single quote"
+assert_contains 'BRIDGE_ARG4=<d"q>' "$bridge_run" "bridge: executed double quote"
+assert_contains 'BRIDGE_ARG5=<a\cb>' "$bridge_run" "bridge: executed backslash-c"
+assert_contains 'BRIDGE_ARG6=<\n>' "$bridge_run" "bridge: executed backslash-n"
+assert_contains 'BRIDGE_ARG7=<$HOME>' "$bridge_run" "bridge: executed dollar literal"
 
-# 真实提交：fake bsub 收到的命令参数转义正确（eval 还原）
+# bapp 不存在时 dry-run 仍可用（PATH 只有 fake bsub，无 bapp）
+mkdir -p "$TMP_ROOT/no-bapp-bin"
+cat > "$TMP_ROOT/no-bapp-bin/bsub" <<'EOF'
+#!/bin/sh
+echo "FAKE_BSUB: $*"
+EOF
+chmod +x "$TMP_ROOT/no-bapp-bin/bsub"
+nobapp_out=$(PATH="$TMP_ROOT/no-bapp-bin:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run -J nobapp -o "$TMP_ROOT/logs" /bin/echo hi 2>&1)
+nobapp_rc=$?
+assert_eq "0" "$nobapp_rc" "bridge: dry-run works without bapp"
+
+# 空选项值快速失败（不得静默回退默认值）
+for opt in -n -q -J -o --app; do
+    empty_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" "$opt" "" /bin/echo hi 2>&1)
+    empty_rc=$?
+    assert_eq "2" "$empty_rc" "option: $opt empty value exit"
+done
+assert_contains "requires a non-empty value" "$empty_out" "option: empty value message"
+
+# 空命令快速失败
+emptycmd_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" "" 2>&1)
+emptycmd_rc=$?
+assert_eq "2" "$emptycmd_rc" "option: empty command exit"
+
+# 真实提交：fake bsub 收到的命令参数转义正确（空格拼接 + eval 还原）
 cat > "$FAKEBIN/bsub" <<'EOF'
 #!/bin/sh
-# 最后一个参数是转义后的命令串（含命令本身），eval 还原后打印 argc
-last=""
-for a in "$@"; do last=$a; done
+# 原始 argv（用于断言注入选项）与按 bsub 语义还原后的作业 argv
+i=0
+for a in "$@"; do i=$((i+1)); printf 'RAW_ARG%s=<%s>\n' "$i" "$a"; done
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -app|-n|-cwd|-J|-o|-e|-q) shift 2 ;;
+        *) break ;;
+    esac
+done
+last="$*"
 eval "set -- $last"
-echo "ARGC=$# ARG1=$1 ARG2=$2 ARG3=$3"
+echo "JOB_ARGC=$#"
+i=0
+for a in "$@"; do i=$((i+1)); printf 'JOB_ARG%s=<%s>\n' "$i" "$a"; done
 echo "Job <12345> is submitted to queue <normal>."
 EOF
 chmod +x "$FAKEBIN/bsub"
-quote_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -J tq -o "$TMP_ROOT/logs" /bin/echo "a b" "it's" 2>&1)
-assert_contains "ARGC=3 ARG1=/bin/echo ARG2=a b ARG3=it's" "$quote_out" "quote: bsub argv roundtrip"
+quote_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -J tq -o "$TMP_ROOT/logs" /bin/echo "a b" "it's" 'd"q' 'a\cb' '\n' '$HOME' 2>&1)
+quote_rc=$?
+assert_eq "0" "$quote_rc" "quote: bsub submit exit"
+assert_contains "JOB_ARGC=7" "$quote_out" "quote: bsub argc"
+assert_contains "JOB_ARG1=</bin/echo>" "$quote_out" "quote: bsub arg1"
+assert_contains "JOB_ARG2=<a b>" "$quote_out" "quote: bsub space arg"
+assert_contains "JOB_ARG3=<it's>" "$quote_out" "quote: bsub single quote"
+assert_contains 'JOB_ARG4=<d"q>' "$quote_out" "quote: bsub double quote"
+assert_contains 'JOB_ARG5=<a\cb>' "$quote_out" "quote: bsub backslash-c"
+assert_contains 'JOB_ARG6=<\n>' "$quote_out" "quote: bsub backslash-n"
+assert_contains 'JOB_ARG7=<$HOME>' "$quote_out" "quote: bsub dollar literal"
+
+# eda-run 级映射集成：EDA_APP=verdi 上下文提交 simv → vcs 策略、不被 GUI 拦截
+simv_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/eda-run" -J simvjob -o "$TMP_ROOT/logs" simv +test 2>&1)
+simv_rc=$?
+assert_eq "0" "$simv_rc" "resolve: simv under verdi submits"
+assert_contains "RAW_ARG2=<vcs>" "$simv_out" "resolve: simv maps to vcs profile"
+
+# -- 分隔符后按命令处理
+sep_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -- /bin/echo hi 2>&1)
+sep_rc=$?
+assert_eq "0" "$sep_rc" "args: -- separator submits"
+assert_contains "JOB_ARG2=<hi>" "$sep_out" "args: -- separator passes command args"
+
+# 点号 profile 按字面量匹配（spectre.highmem 不得命中 spectre_highmem）
+mkdir -p "$TMP_ROOT/dot-bin"
+cat > "$TMP_ROOT/dot-bin/bapp" <<'EOF'
+#!/bin/sh
+echo "Application Name: spectre_highmem"
+EOF
+chmod +x "$TMP_ROOT/dot-bin/bapp"
+EDA_ROOT="$ROOT" PATH="$TMP_ROOT/dot-bin:/usr/bin:/bin" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_require_profile spectre_highmem' >/dev/null 2>&1
+assert_eq "0" "$?" "precheck: profile exact name accepted"
+EDA_ROOT="$ROOT" PATH="$TMP_ROOT/dot-bin:/usr/bin:/bin" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_require_profile spectre.highmem' >/dev/null 2>&1
+assert_eq "1" "$?" "precheck: profile dot is literal"
 
 echo
 echo "Passed: $passed"

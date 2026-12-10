@@ -42,18 +42,23 @@ while [ $# -gt 0 ]; do
     case "$1" in
         -n|--cpu)
             [ $# -ge 2 ] || { usage; exit 2; }
+            [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             NCPU_OVERRIDE=$2; shift 2 ;;
         -q|--queue)
             [ $# -ge 2 ] || { usage; exit 2; }
+            [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             QUEUE=$2; shift 2 ;;
         -J|--name)
             [ $# -ge 2 ] || { usage; exit 2; }
+            [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             JOB_NAME=$2; shift 2 ;;
         -o|--log)
             [ $# -ge 2 ] || { usage; exit 2; }
+            [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             LOG_OVERRIDE=$2; shift 2 ;;
         --app)
             [ $# -ge 2 ] || { usage; exit 2; }
+            [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             APP_OVERRIDE=$2; shift 2 ;;
         --dry-run)
             DRY_RUN=1; shift ;;
@@ -69,6 +74,11 @@ while [ $# -gt 0 ]; do
 done
 
 if [ $# -eq 0 ]; then
+    usage
+    exit 2
+fi
+
+if [ -z "$1" ]; then
     usage
     exit 2
 fi
@@ -150,19 +160,22 @@ if [ -n "$QUEUE" ]; then
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    echo "LSF Application : $APP"
-    echo "Queue           : ${QUEUE:-Profile default}"
-    echo "CPU             : $NCPU"
-    echo "Working dir     : $PWD"
-    echo "Log directory   : $LOG_DIR"
-    echo
-    # 完整命令行：全部参数 shell 转义，可直接复制、追加 bsub 参数后执行
-    # 命令整体作为单个 shell 参数（与真实提交路径一致）：bsub 拼接后交 sh -c 还原原始 argv
-    BSUB_LINE="bsub -app $(eda_quote "$APP") -n $(eda_quote "$NCPU") -cwd $(eda_quote "$PWD") -J $(eda_quote "$JOB_NAME") -o $(eda_quote "$LOG_DIR/$JOB_NAME.%J.out") -e $(eda_quote "$LOG_DIR/$JOB_NAME.%J.err")"
-    if [ -n "$QUEUE" ]; then
-        BSUB_LINE="$BSUB_LINE -q $(eda_quote "$QUEUE")"
-    fi
-    echo "$BSUB_LINE $(eda_quote "$CMD_QUOTED")"
+    # POSIX echo 在 dash 下会解释反斜杠（\c 截断、\n 转义），必须用 printf 原样输出
+    printf '%s\n' "LSF Application : $APP"
+    printf '%s\n' "Queue           : ${QUEUE:-Profile default}"
+    printf '%s\n' "CPU             : $NCPU"
+    printf '%s\n' "Working dir     : $PWD"
+    printf '%s\n' "Log directory   : $LOG_DIR"
+    printf '\n'
+    # 完整命令行：全部参数 shell 转义，可直接复制执行。
+    # 需要额外 bsub 选项时，将其插入到命令词之前（命令后的词会被并入命令串）。
+    # 命令整体作为单个 shell 参数（与真实提交路径一致）：bsub 拼接后交 sh -c 还原原始 argv。
+    BSUB_LINE="bsub"
+    while [ $# -gt 0 ]; do
+        BSUB_LINE="$BSUB_LINE $1 $(eda_quote "$2")"
+        shift 2
+    done
+    printf '%s\n' "$BSUB_LINE $(eda_quote "$CMD_QUOTED")"
     exit 0
 fi
 
