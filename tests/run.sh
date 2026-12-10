@@ -450,13 +450,13 @@ assert_contains 'JOB_ARG6=<\n>' "$quote_out" "quote: bsub backslash-n"
 assert_contains 'JOB_ARG7=<$HOME>' "$quote_out" "quote: bsub dollar literal"
 
 # eda-run 级映射集成：EDA_APP=verdi 上下文提交 simv → vcs 策略、不被 GUI 拦截
-simv_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/eda-run" -J simvjob -o "$TMP_ROOT/logs" simv +test 2>&1)
+simv_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/eda-run" -J simvjob -o "$TMP_ROOT/simv-logs" simv +test 2>&1)
 simv_rc=$?
 assert_eq "0" "$simv_rc" "resolve: simv under verdi submits"
 assert_contains "RAW_ARG2=<vcs>" "$simv_out" "resolve: simv maps to vcs profile"
 
 # -- 分隔符后按命令处理
-sep_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -- /bin/echo hi 2>&1)
+sep_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -o "$TMP_ROOT/sep-logs" -- /bin/echo hi 2>&1)
 sep_rc=$?
 assert_eq "0" "$sep_rc" "args: -- separator submits"
 assert_contains "JOB_ARG2=<hi>" "$sep_out" "args: -- separator passes command args"
