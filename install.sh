@@ -1,13 +1,14 @@
 #!/bin/sh
 
 # EDA Workspace 安装脚本
-# 用法: ./install.sh [--prefix DIR] [--dry-run] [--with-profile] [--force]
+# 用法: ./install.sh [--prefix DIR] [--dry-run] [--with-profile] [--with-lsf-apps] [--force]
 
 set -u
 
 PREFIX=/shared/eda
 DRY_RUN=0
 WITH_PROFILE=0
+WITH_LSF_APPS=0
 FORCE=0
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
 
@@ -19,6 +20,7 @@ Options:
   --prefix DIR      安装目录（默认 /shared/eda）
   --dry-run         只显示操作，不实际写入
   --with-profile    安装 /etc/profile.d/eda.sh 和 eda.csh loader（需要 root）
+  --with-lsf-apps   在集群 lsb.applications 幂等插入 #INCLUDE（需 LSF conf 写权限）
   --force           覆盖已有 etc/eda.conf 和 apps.d 配置
   -h, --help        显示帮助
 EOF
@@ -37,6 +39,10 @@ while [ $# -gt 0 ]; do
             ;;
         --with-profile)
             WITH_PROFILE=1
+            shift
+            ;;
+        --with-lsf-apps)
+            WITH_LSF_APPS=1
             shift
             ;;
         --force)
@@ -203,6 +209,42 @@ if ( -r "$PREFIX/etc/profile.d/eda.csh" ) then
 endif
 EOF
         chmod 644 /etc/profile.d/eda.sh /etc/profile.d/eda.csh || { echo "ERROR: Failed to write /etc/profile.d loader" >&2; exit 1; }
+    fi
+fi
+
+if [ "$WITH_LSF_APPS" -eq 1 ]; then
+    if [ -z "${LSF_ENVDIR:-}" ]; then
+        echo "ERROR: LSF_ENVDIR is not set. Initialize the LSF environment first." >&2
+        exit 1
+    fi
+    # 定位唯一集群 configdir
+    set -- "$LSF_ENVDIR"/lsbatch/*/configdir
+    if [ $# -ne 1 ] || [ ! -d "$1" ]; then
+        echo "ERROR: Expected exactly one cluster configdir under $LSF_ENVDIR/lsbatch/." >&2
+        echo "Handle multiple clusters manually." >&2
+        exit 1
+    fi
+    if [ ! -w "$1" ]; then
+        echo "ERROR: LSF configdir not writable: $1 (need LSF admin/root)." >&2
+        exit 1
+    fi
+    LSB_APP_FILE="$1/lsb.applications"
+    INCLUDE_LINE="#INCLUDE \"$PREFIX/etc/lsf/lsb.applications.eda\""
+    if [ -f "$LSB_APP_FILE" ] && grep -qF "$INCLUDE_LINE" "$LSB_APP_FILE"; then
+        echo "已存在，跳过: $INCLUDE_LINE"
+    elif [ "$DRY_RUN" -eq 1 ]; then
+        echo "DRY-RUN: backup and prepend INCLUDE to $LSB_APP_FILE"
+    else
+        if [ -f "$LSB_APP_FILE" ]; then
+            cp -p "$LSB_APP_FILE" "$LSB_APP_FILE.bak.$(date +%Y%m%d%H%M%S)" || exit 1
+            printf '%s\n' "$INCLUDE_LINE" > "$LSB_APP_FILE.new"
+            cat "$LSB_APP_FILE" >> "$LSB_APP_FILE.new"
+        else
+            printf '%s\n' "$INCLUDE_LINE" > "$LSB_APP_FILE.new"
+        fi
+        mv "$LSB_APP_FILE.new" "$LSB_APP_FILE" || exit 1
+        echo "已插入: $INCLUDE_LINE"
+        echo "下一步: 由 LSF 管理员执行 badmin reconfig，然后用 bapp -l 验证。"
     fi
 fi
 

@@ -1169,7 +1169,8 @@ fi
 inst_reject() {
     label=$1
     bad_prefix=$2
-    out=$(cd "$TMP_ROOT" && "$ROOT/install.sh" --prefix "$bad_prefix" 2>&1)
+    # 加 --dry-run：校验先于 dry-run 分支，rc 2 不受影响；防止校验回归时以 root 运行造成破坏
+    out=$(cd "$TMP_ROOT" && "$ROOT/install.sh" --dry-run --prefix "$bad_prefix" 2>&1)
     rc=$?
     assert_eq "2" "$rc" "install: reject $label"
     case "$out" in
@@ -1183,7 +1184,7 @@ inst_reject "parent component" "/tmp/.."
 inst_reject "relative path" "relative-prefix"
 inst_reject "dash-prefixed value" "-rf"
 # $PWD 在进入子目录后展开，避免 RED 阶段误操作仓库
-pwd_dot_out=$(cd "$TMP_ROOT" && "$ROOT/install.sh" --prefix "$PWD/." 2>&1)
+pwd_dot_out=$(cd "$TMP_ROOT" && "$ROOT/install.sh" --dry-run --prefix "$PWD/." 2>&1)
 pwd_dot_rc=$?
 assert_eq "2" "$pwd_dot_rc" "install: reject PWD dot"
 case "$pwd_dot_out" in
@@ -1250,6 +1251,87 @@ case "$(cat "$INST_PREFIX/etc/eda.conf")" in
     *"# site edit"*) pass "install: etc/eda.conf site edit preserved" ;;
     *) fail "install: etc/eda.conf site edit preserved" ;;
 esac
+
+# 24. --with-lsf-apps 幂等接入
+LSF_FAKE="$TMP_ROOT/lsf-conf"
+LSF_APP_FILE="$LSF_FAKE/lsbatch/cluster1/configdir/lsb.applications"
+mkdir -p "$LSF_FAKE/lsbatch/cluster1/configdir"
+printf '# stock template\n' > "$LSF_APP_FILE"
+INC_LINE="#INCLUDE \"$INST_PREFIX/etc/lsf/lsb.applications.eda\""
+cp "$LSF_APP_FILE" "$TMP_ROOT/stock-applications"
+LSF_ENVDIR="$LSF_FAKE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1
+inc_rc=$?
+assert_eq "0" "$inc_rc" "lsf-apps: first run succeeds"
+inc_count=$(grep -cF "$INC_LINE" "$LSF_APP_FILE")
+assert_eq "1" "$inc_count" "lsf-apps: include inserted once"
+# #INCLUDE 必须位于文件顶部，原有本地配置保留在其后
+assert_eq "$INC_LINE" "$(head -n 1 "$LSF_APP_FILE")" "lsf-apps: include at top"
+assert_contains "# stock template" "$(cat "$LSF_APP_FILE")" "lsf-apps: stock content preserved"
+# 备份保留原始内容
+set -- "$LSF_FAKE"/lsbatch/cluster1/configdir/lsb.applications.bak.*
+if [ -f "$1" ] && cmp -s "$1" "$TMP_ROOT/stock-applications"; then
+    pass "lsf-apps: backup preserves original"
+else
+    fail "lsf-apps: backup preserves original"
+fi
+LSF_ENVDIR="$LSF_FAKE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1
+inc_count2=$(grep -cF "$INC_LINE" "$LSF_APP_FILE")
+assert_eq "1" "$inc_count2" "lsf-apps: idempotent second run"
+bak_count=$(ls "$LSF_FAKE/lsbatch/cluster1/configdir/" | grep -c "lsb.applications.bak")
+if [ "$bak_count" -ge 1 ]; then pass "lsf-apps: backup created"; else fail "lsf-apps: backup created"; fi
+# 已存在时明确提示跳过，且不再生成新备份
+bak_count_before=$bak_count
+skip_out=$(LSF_ENVDIR="$LSF_FAKE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+assert_contains "已存在，跳过" "$skip_out" "lsf-apps: skip message"
+bak_count_after=$(ls "$LSF_FAKE/lsbatch/cluster1/configdir/" | grep -c "lsb.applications.bak")
+assert_eq "$bak_count_before" "$bak_count_after" "lsf-apps: skip leaves no new backup"
+# LSF_ENVDIR 缺失 → 报错
+noenv_out=$(env -u LSF_ENVDIR "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+noenv_rc=$?
+assert_eq "1" "$noenv_rc" "lsf-apps: missing LSF_ENVDIR fails"
+assert_contains "LSF_ENVDIR" "$noenv_out" "lsf-apps: missing LSF_ENVDIR message"
+
+# dry-run 只打印计划，不修改 LSF 配置
+LSF_DRY="$TMP_ROOT/lsf-conf-dry"
+LSF_DRY_FILE="$LSF_DRY/lsbatch/cluster1/configdir/lsb.applications"
+mkdir -p "$LSF_DRY/lsbatch/cluster1/configdir"
+printf '# stock template\n' > "$LSF_DRY_FILE"
+dry_lsf_out=$(LSF_ENVDIR="$LSF_DRY" "$ROOT/install.sh" --prefix "$INST_PREFIX" --dry-run --with-lsf-apps 2>&1)
+assert_contains "DRY-RUN: backup and prepend INCLUDE" "$dry_lsf_out" "lsf-apps: dry-run prints plan"
+if grep -qF "$INC_LINE" "$LSF_DRY_FILE"; then
+    fail "lsf-apps: dry-run does not modify"
+else
+    pass "lsf-apps: dry-run does not modify"
+fi
+
+# lsb.applications 缺失时创建仅含 #INCLUDE 的文件
+LSF_MISS="$TMP_ROOT/lsf-conf-miss"
+mkdir -p "$LSF_MISS/lsbatch/cluster1/configdir"
+LSF_ENVDIR="$LSF_MISS" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1
+assert_eq "0" "$?" "lsf-apps: missing applications file succeeds"
+assert_eq "$INC_LINE" "$(cat "$LSF_MISS/lsbatch/cluster1/configdir/lsb.applications")" "lsf-apps: missing applications file created"
+
+# 多集群目录 → 拒绝并要求人工处理
+LSF_MULTI="$TMP_ROOT/lsf-conf-multi"
+mkdir -p "$LSF_MULTI/lsbatch/cluster1/configdir" "$LSF_MULTI/lsbatch/cluster2/configdir"
+multi_out=$(LSF_ENVDIR="$LSF_MULTI" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+multi_rc=$?
+assert_eq "1" "$multi_rc" "lsf-apps: multiple clusters fail"
+assert_contains "Handle multiple clusters manually" "$multi_out" "lsf-apps: multiple clusters message"
+
+# 不可写 configdir → 拒绝（root 下无意义）
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP: root 下不可写 configdir 用例无意义"
+else
+    LSF_RO="$TMP_ROOT/lsf-conf-ro"
+    mkdir -p "$LSF_RO/lsbatch/cluster1/configdir"
+    chmod 555 "$LSF_RO/lsbatch/cluster1/configdir"
+    ro_out=$(LSF_ENVDIR="$LSF_RO" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+    ro_rc=$?
+    chmod 755 "$LSF_RO/lsbatch/cluster1/configdir"
+    assert_eq "1" "$ro_rc" "lsf-apps: unwritable configdir fails"
+    assert_contains "not writable" "$ro_out" "lsf-apps: unwritable configdir message"
+fi
 
 echo
 echo "Passed: $passed"
