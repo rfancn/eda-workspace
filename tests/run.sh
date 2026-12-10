@@ -899,14 +899,14 @@ fi
 # 20. eda-log 本地命中时不查 LSF
 mkdir -p "$TMP_ROOT/logtest2"
 printf 'local-hit\n' > "$TMP_ROOT/logtest2/job.54321.out"
+TMP_ROOT_MARKER="$TMP_ROOT"
+export TMP_ROOT_MARKER
 cat > "$FAKEBIN/bjobs" <<'EOF'
 #!/bin/sh
 echo CALLED > "$TMP_ROOT_MARKER/bjobs_called"
 echo "DONE"
 EOF
 chmod +x "$FAKEBIN/bjobs"
-TMP_ROOT_MARKER="$TMP_ROOT"
-export TMP_ROOT_MARKER
 local_out=$(EDA_ROOT="$ROOT" PATH="$FAKEBIN:/usr/bin:/bin" "$ROOT/bin/eda-log" -d "$TMP_ROOT/logtest2" 54321 2>&1)
 assert_eq "local-hit" "$local_out" "eda-log: local hit content"
 if [ -e "$TMP_ROOT/bjobs_called" ]; then
@@ -915,6 +915,32 @@ else
     pass "eda-log: local hit skips bjobs RPC"
 fi
 rm -f "$TMP_ROOT/bjobs_called"
+
+# 本地命中 + -f：快速路径不得吞掉 follow，仍优先走 bpeek
+cat > "$FAKEBIN/bjobs" <<'EOF'
+#!/bin/sh
+echo "RUN"
+EOF
+cat > "$FAKEBIN/bpeek" <<'EOF'
+#!/bin/sh
+echo CALLED > "$TMP_ROOT_MARKER/bpeek_called"
+echo "PEEK-OUTPUT"
+EOF
+chmod +x "$FAKEBIN/bjobs" "$FAKEBIN/bpeek"
+follow_out=$(EDA_ROOT="$ROOT" PATH="$FAKEBIN:/usr/bin:/bin" "$ROOT/bin/eda-log" -f -d "$TMP_ROOT/logtest2" 54321 2>&1)
+follow_rc=$?
+assert_eq "0" "$follow_rc" "eda-log: -f local hit bpeek exit"
+assert_eq "PEEK-OUTPUT" "$follow_out" "eda-log: -f local hit bpeek output"
+if [ -e "$TMP_ROOT/bpeek_called" ]; then
+    pass "eda-log: -f local hit keeps bpeek"
+else
+    fail "eda-log: -f local hit keeps bpeek"
+fi
+rm -f "$TMP_ROOT/bpeek_called"
+
+# 清理本节创建的 fake 命令与导出变量，避免影响后续追加用例
+rm -f "$FAKEBIN/bjobs" "$FAKEBIN/bpeek"
+unset TMP_ROOT_MARKER
 
 echo
 echo "Passed: $passed"

@@ -112,6 +112,8 @@ if [ "$is_running" -eq 1 ] && command -v bpeek >/dev/null 2>&1; then
 fi
 
 # 已结束作业读取日志文件
+# 非 follow 的本地命中已被快速路径拦截，此处仅 follow 分支可达
+# （else 的 cat 分支当前不可达，待后续重构清理）
 if [ -n "$OUT" ]; then
     if [ "$FOLLOW" -eq 1 ]; then
         exec tail -f "$OUT"
