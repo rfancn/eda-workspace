@@ -60,10 +60,12 @@ sudo ./install.sh --prefix /shared/eda --with-profile
 
 默认会保留已有的 `etc/eda.conf` 和 `etc/apps.d/*.conf`，避免升级时覆盖站点配置。`etc/lsf` 和 `etc/profile.d` 随包更新；`site/` 只创建骨架，不覆盖站点内容。
 
-也可以手动部署：
+也可以手动部署。**手工部署仅适用于首次部署；升级必须使用 `install.sh`**（它按 §10 的所有权边界整体替换包属目录）。如果目标已有 `etc/`，不要直接覆盖，至少先备份 `etc/eda.conf` 与 `etc/apps.d/`；`site/modulefiles` 骨架仅由 `install.sh` 创建，手工部署需自行创建：
 
 ```sh
-cp -a bin lib etc modulefiles doc /shared/eda/
+cp -a bin lib modulefiles doc /shared/eda/
+cp -a etc /shared/eda/    # 目标已有 etc/ 时不要执行：先备份 eda.conf 与 apps.d/
+mkdir -p /shared/eda/site/modulefiles
 chmod 755 /shared/eda/bin/*
 ```
 
@@ -196,7 +198,7 @@ Modulefile 只负责环境和软件路径，不设置默认策略：
 实现上先 source `etc/apps.d/<app>.conf`，再 source `etc/eda.conf`，两层都使用 `${VAR:-default}` 写法，因此已设值不会被后加载层覆盖。由此有两条约束：
 
 - `apps.d` 配置必须自包含，不得引用仅由 `eda.conf` 定义的变量（`apps.d` 先求值）。
-- `apps.d` 和 `eda.conf` 都必须用 `${VAR:-default}`；直接赋值会被后加载的 `eda.conf` 覆盖。
+- `apps.d` 直接赋值会覆盖用户环境变量；`eda.conf` 直接赋值会覆盖 `apps.d` 与用户值。两层都必须用 `${VAR:-default}`。
 
 示例：调整 Spectre 默认 CPU：
 
@@ -215,13 +217,13 @@ eda-run -n 32 spectre input.scs
 
 | 变量 | 作用 | 是否直接参与提交 |
 | --- | --- | --- |
-| `EDA_LSF_APP` | 默认 LSF Application Profile | 是，`eda-run` / `eda-submit` 使用 |
+| `EDA_LSF_APP` | 默认 LSF Application Profile | 是，`eda-run` / `eda-submit` / `eda-interactive --` 命令模式使用 |
 | `EDA_DEFAULT_NCPU` | 默认批处理 CPU 数量 | 是，`eda-run` 使用 |
 | `EDA_INTERACTIVE_NCPU` | 交互式 CPU 数量（来自 `etc/eda.conf`） | 是，`eda-interactive` 使用 |
 | `EDA_APP_COMMANDS` | 命令名到应用的映射（空格分隔；命令名不得跨应用重复） | 是，`eda-run` / `eda-interactive` 命令模式用于解析策略 |
-| `EDA_JOB_TYPE` | `batch` 或 `gui` | 是，`gui` 时 `eda-run` / `eda-submit` 拒绝提交 |
+| `EDA_JOB_TYPE` | `batch` 或 `gui` | 是，`gui` 时 `eda-run` / `eda-submit` 拒绝提交；`eda-interactive --` 命令模式同样拦截 |
 
-`EDA_APP_COMMANDS` 让策略跟随提交的命令名，而不是当前加载了哪个 module。不同 module 混载是合法的，不会再因 `EDA_APP` 而误拦 GUI 或错用策略；`--app` 只覆盖 profile，不改变命令解析结果。
+`EDA_APP_COMMANDS` 让策略跟随提交的命令名，而不是当前加载了哪个 module。对 `eda-run` 和 `eda-interactive --` 命令模式，不同 module 混载是合法的，不会再因 `EDA_APP` 而误拦 GUI 或错用策略；`--app` 只覆盖 profile，不改变命令解析结果。`eda-submit` 没有命令名可解析，仍使用当前 module 的 `EDA_APP` 上下文。
 
 `eda-jobtop` 的 `MEM_REQ` 是 LSF 报告的内存请求值，不是实际使用量；其每槽/整作业语义取决于 `RESOURCE_RESERVE_PER_SLOT`。
 
@@ -257,7 +259,7 @@ Virtuoso 和 Verdi 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由 `etc/apps.d/virtuo
    - 如果沿用现有应用（例如都是 Spectre），复用 `etc/apps.d/spectre.conf`。
    - 如果新应用需要不同默认值，创建 `etc/apps.d/<app>.conf`，并让 Modulefile 的 `EDA_APP` 指向它；同时在配置中使用 `EDA_APP_COMMANDS` 登记该应用的命令名。
 
-4. 如果新应用需要新的 LSF Application Profile，在 `etc/lsf/lsb.applications.eda` 中增加（或写站点自有的 `lsb.applications` 段），并在 `etc/apps.d/<app>.conf` 中设置 `EDA_LSF_APP`。接入方式见 §5。
+4. 如果新应用需要新的 LSF Application Profile，**不要加进包属的 `etc/lsf/lsb.applications.eda`**（升级时会被覆盖）。应写集群本地 `lsb.applications` 的自有段（避免与内置 profile 同名），或把内置文件复制为站点自维护副本后 include 自己的副本；随后在 `etc/apps.d/<app>.conf` 中设置 `EDA_LSF_APP`。接入方式见 §5。
 
 5. 如果 Modulefile 需要设置 license 变量，必须使用条件写法，避免覆盖用户环境或站点 `site/env`：
 
@@ -296,13 +298,13 @@ sudo ./install.sh --prefix /shared/eda --with-lsf-apps
 
 - 定位 `$LSF_ENVDIR/lsbatch/<cluster>/configdir/lsb.applications`；`LSF_ENVDIR` 未设置、找不到唯一集群目录或无写权限时报错。
 - 幂等插入 `#INCLUDE "<prefix>/etc/lsf/lsb.applications.eda"` 到文件**顶部**；已存在同一行时跳过。
-- 写入前用 `cp -p` 生成带时间戳的备份；通过 `mktemp` 创建同目录临时文件，避免符号链接攻击和陈旧临时文件阻塞。
-- 保留目标文件的权限与属主（只读目标临时放开写位后恢复原模式）；新建文件为 `644`。
+- 目标文件存在时，写入前用 `cp -p` 生成带时间戳的备份；通过 `mktemp` 创建同目录临时文件，避免符号链接攻击和陈旧临时文件阻塞。
+- 以 root 运行时保留目标文件的权限与属主（只读目标临时放开写位后恢复原模式）；新建文件为 `644`。
 - 不自动执行 `badmin reconfig`，只打印提示，由 LSF 管理员执行。
 
 如果 `lsb.applications` 已 include 了**其他路径**的 `lsb.applications.eda`，命令会报错并以 exit 1 退出，要求人工确认，避免同名 profile 重复定义。
 
-注意：`--with-lsf-apps` 的校验与写入发生在主安装完成之后。该步骤失败（rc 1）不代表主安装失败，主安装产物会保留；修正 LSF 侧问题后可重新执行。
+注意：`--with-lsf-apps` 的校验与写入发生在文件复制与权限设置完成之后（最终语法校验之前）。该步骤失败（rc 1）不代表主安装失败，主安装产物会保留；修正 LSF 侧问题后可重新执行。
 
 手工接入时，在集群 `lsb.applications` 顶部加入：
 
@@ -313,6 +315,12 @@ sudo ./install.sh --prefix /shared/eda --with-lsf-apps
 `#INCLUDE` 路径必须是 LSF master 可读的绝对路径；`/shared/eda` 位于共享存储时满足要求。
 
 站点定制可以写在本地 `lsb.applications` 的自有段（避免与内置 profile 同名），或复制内置文件自行维护后 include 自己的副本。
+
+部署前检查清单：
+
+- 集群 `lsb.applications` 是否已有同名 `Begin Application`，尤其 `generic`（很多站点已在本地定义）。
+- 队列 `normal`、`highmem`、`interactive` 是否已存在；内置 profile 会引用这些队列名。
+- 接入后执行 `badmin reconfig`，再用 `bapp -l` 与 `bapp -l <profile>` 验证 profile 已生效。
 
 ### 5.2 内置 profile 内容
 
@@ -376,7 +384,7 @@ bapp -l spectre
 - `mem=2000` 只是示例，实际语义取决于 `RESOURCE_RESERVE_PER_SLOT`、资源单位和队列配置。
 - `-app` 不会自动分配 CPU，CPU 数量仍需通过 `-n` 或集群默认策略控制。
 - `eda-run` / `eda-interactive` 不直接接受 `-m/--mem`；内存需求统一由 Application Profile 的 `RES_REQ` 和队列策略管理。
-- `eda-run` 在非 dry-run 提交前会检查 profile 是否已定义；未定义时提示管理员按本节部署，或使用 `install.sh --with-lsf-apps`。
+- `eda-run` 在非 dry-run 提交前会检查 profile 是否已定义（`bapp` 可用时）；未定义时提示管理员按本节部署，或使用 `install.sh --with-lsf-apps`。
 
 ### 5.4 eda-jobtop 的资源字段
 
@@ -418,19 +426,24 @@ End Resource
 | `lib/`、`etc/`、`modulefiles/`、`doc/`、`tests/` | `644` | 普通用户只读 |
 | `etc/profile.d/` | `644` | 登录时被 source |
 
-`install.sh` 只设置文件权限，不修改 ownership/group。部署后请按站点策略执行 `chown`/`chgrp`，例如：
+`install.sh` 只设置文件权限，不主动修改 ownership/group；但 `cp -a` 会保留源文件属主，以 root 从普通用户 checkout 安装时会继承该属主。部署后须按站点策略执行 `chown`/`chgrp`，例如：
 
 ```sh
 # 组名按站点实际调整
-chown -R root:eda /shared/eda
-chmod -R g-w /shared/eda
+# 包属目录：管理员所有，普通用户只读
+chown -R root:eda /shared/eda/bin /shared/eda/lib /shared/eda/modulefiles /shared/eda/doc /shared/eda/tests
+chmod -R g-w,o-w /shared/eda/bin /shared/eda/lib /shared/eda/modulefiles /shared/eda/doc /shared/eda/tests
+
+# 站点配置与 site/：保留管理员组写权限
+chown -R edaadmin:eda /shared/eda/etc/eda.conf /shared/eda/etc/apps.d /shared/eda/site
+chmod -R g+w,o-w /shared/eda/etc/eda.conf /shared/eda/etc/apps.d /shared/eda/site
 ```
 
 建议：
 
 - `etc/eda.conf` 和 `etc/apps.d/*.conf` 只允许 EDA 管理员组写入，普通用户只读。
 - `bin/`、`lib/`、`modulefiles/` 不要让普通用户写入，避免命令或模块被替换。
-- 如果由 EDA 管理员而非 root 维护，可把 `/shared/eda` 的属主设为 `edaadmin:eda`，并保持组写权限仅限管理员组。
+- 如果由 EDA 管理员而非 root 维护，可把所有包属目录设为 `edaadmin:eda`，并保持组写权限仅限管理员组；普通用户组不要有写权限。
 - `/shared/eda/software` 是软件安装目录，普通用户只读、只执行。
 - 日志目录属于用户工程目录，由项目所有者在 `/shared/workspace/<user>/.../logs` 下写入。
 - 对 `eda-run` 的 `--app`、队列和日志路径增加白名单校验后再用于生产。
@@ -495,7 +508,7 @@ setenv MY_SITE_OPT $env(EDA_SOFTWARE_ROOT)/cadence/site-extra
 该写法已在 Environment Modules 3.2.10（el7）和 4.5.2（Rocky）实测通过。
 
 > **警告：站点同名 modulefile 内禁止 `module load` 同名模块。**
-> Modules 4.5.2 会静默跳过内层 load，得到残缺环境；3.2.10 会报 `ERROR:161`。
+> Modules 4.5.2 会静默跳过内层 load，得到残缺环境；3.2.10 会报 `ERROR:161`（但仍部分导出变量）。
 > 继承包内定义只能使用绝对路径 `source`。
 
 ### 9.3 license 变量条件设置
@@ -518,7 +531,7 @@ if { ![info exists ::env(SNPSLMD_LICENSE_FILE)] } {
 - `site/env.sh|csh` 中不能调用 `eda-*` 命令，因为此时 `PATH` 尚未加入 `$EDA_ROOT/bin`。
 - profile.d 的守卫只检查路径是否存在，不纠正顺序。如果管理员在登录脚本中手工预置 `MODULEPATH`，必须自行保证 `$EDA_ROOT/site/modulefiles` 位于包 `modulefiles` 之前。
 - `EDA_CONFIG` 在 `eda/base` 中为条件设置（已存在则保留），`site/env` 可以覆盖它。
-- 非默认 `--prefix` 部署时，`--with-profile` 生成的 loader 会自动把 `EDA_ROOT` 设为该前缀；手工部署或手工写 loader 时需自行 `export EDA_ROOT`。
+- 非默认 `--prefix` 部署时，`--with-profile` 生成的 loader 仅在 `EDA_ROOT` 未设置时将其设为该前缀（已设置则保留）；手工部署或手工写 loader 时需自行 `export EDA_ROOT`。
 
 ### 9.5 RHEL 系 C Shell 假设
 
@@ -540,9 +553,9 @@ if { ![info exists ::env(SNPSLMD_LICENSE_FILE)] } {
 
 ### 10.2 升级注意事项
 
-- 升级前备份包属目录（至少 `bin/ lib/ modulefiles/ doc/ tests/`），本项目不提供自动回滚机制。
-- `etc/lsf` 随包更新：如果上游重命名或删除了某个 profile 文件，目标端旧文件不会自动清理，需要手工删除。
+- 升级前备份包属目录（至少 `bin/ lib/ modulefiles/ doc/ tests/`、`etc/lsf/`、`etc/profile.d/`），本项目不提供自动回滚机制。
+- `etc/lsf` 与 `etc/profile.d` 随包更新：如果上游重命名或删除了文件，目标端旧文件不会自动清理，需要手工删除。
 - `--with-profile` 生成的 loader 会把 `EDA_ROOT` 设为安装前缀；非默认前缀部署时不要手工改回 `/shared/eda`。
-- `--with-lsf-apps` 的校验与写入发生在主安装完成之后；其失败（rc 1）不代表主安装失败，主安装产物保留。
-- `lsb.applications` 的权限与属主由安装程序保留；新建文件权限为 `644`。
+- `--with-lsf-apps` 的校验与写入发生在文件复制与权限设置完成之后（最终语法校验之前）；其失败（rc 1）不代表主安装失败，主安装产物保留。
+- `lsb.applications` 的权限与属主在以 root 运行安装程序时被保留；新建文件权限为 `644`。
 - 安装脚本失败即报错退出，不会出现「安装完成」的假成功；`--dry-run` 会如实预览整体替换动作。

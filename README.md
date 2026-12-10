@@ -7,7 +7,7 @@
 - 统一命令：`eda-run`、`eda-interactive`、`eda-jobs`、`eda-log`、`eda-jobtop` 等
 - POSIX Shell 实现，兼容 Bash、C Shell 和 ETX 会话
 - Modulefile 只负责软件环境，默认策略集中在 `etc/eda.conf` 和 `etc/apps.d`
-- 策略按提交命令名解析（`EDA_APP_COMMANDS`），混载 module 不再误拦 GUI 或错用策略
+- 策略按提交命令名解析（`EDA_APP_COMMANDS`），`eda-run` / `eda-interactive --` 混载 module 不再误拦 GUI 或错用策略
 - 提交前预检命令与 LSF profile，提交后回显 jobid 和下一步引导
 - `--dry-run` 命令桥：输出引号安全、可直接复制执行的完整 bsub 命令
 - 命令参数安全转义，含空格/引号的参数不会被二次拆分
@@ -58,10 +58,12 @@ sudo ./install.sh --prefix /shared/eda --with-profile
 sudo ./install.sh --prefix /shared/eda --with-profile --with-lsf-apps
 ```
 
-如果不需要自动安装 `/etc/profile.d` loader，可以手动部署：
+如果不需要自动安装 `/etc/profile.d` loader，可以手动部署。**手工部署仅适用于首次部署；升级必须使用 `install.sh`**（它按所有权边界整体替换包属目录）。如果目标已有 `etc/`，不要直接覆盖，至少先备份 `etc/eda.conf` 与 `etc/apps.d/`；`site/modulefiles` 骨架仅由 `install.sh` 创建，手工部署需自行创建：
 
 ```sh
-cp -a bin lib etc modulefiles doc /shared/eda/
+cp -a bin lib modulefiles doc /shared/eda/
+cp -a etc /shared/eda/    # 目标已有 etc/ 时不要执行：先备份 eda.conf 与 apps.d/
+mkdir -p /shared/eda/site/modulefiles
 chmod 755 /shared/eda/bin/*
 ```
 

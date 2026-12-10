@@ -83,6 +83,8 @@ eda-run --dry-run -n 16 spectre input.scs
 含空格/引号的命令参数会被安全转义，dry-run 显示与实际提交一致。
 末行命令部分以单个 shell 词输出（视觉上为二次转义），仅保证 sh/bash 粘贴执行。
 
+注意：复制末行直接执行会绕过 wrapper 的命令 / profile 预检与提交审计；需要这些保障时仍应通过 `eda-run` 提交。
+
 常用示例：
 
 ```sh
@@ -105,10 +107,10 @@ eda-run --dry-run spectre input.scs
 - 内存、License、节点约束由管理员的 LSF Application Profile 统一管理，v1 不建议用户直接指定复杂 `-R` 表达式。
 - 未指定作业名时，使用命令的 basename 作为作业名。
 - 默认 CPU、LSF Profile、日志目录等来自 `etc/eda.conf` 和 `etc/apps.d`，修改后对下一次命令生效，不需要重新 `module load`。
-- 策略按提交的命令名解析（`etc/apps.d/*.conf` 中的 `EDA_APP_COMMANDS`），例如 `spectre`、`vcs`、`simv`、`verdi`、`virtuoso`。解析不到时回退到当前 module 的 `EDA_APP`，再回退到 `generic`。不同 module 混载不会再误拦或错用策略。
-- 提交前会预检：命令不在 `PATH` 中，或 LSF Application Profile 未定义时，当场报错并给出 `module load` / 管理员部署提示，不会把错误留到计算节点。`--dry-run` 跳过 profile 预检，便于离线查看命令。
+- 策略按提交的命令名解析（`etc/apps.d/*.conf` 中的 `EDA_APP_COMMANDS`），例如 `spectre`、`vcs`、`simv`、`verdi`、`virtuoso`。解析不到时回退到当前 module 的 `EDA_APP`，再回退到 `generic`。对 `eda-run` 和 `eda-interactive --` 命令模式，不同 module 混载不会再误拦或错用策略。
+- 提交前会预检（`bapp` 可用时）：命令不在 `PATH` 中，或 LSF Application Profile 未定义时，当场报错并给出 `module load` / 管理员部署提示，不会把错误留到计算节点。`--dry-run` 仅跳过 profile 预检（无需 `bapp`）；命令仍须在本机 `PATH` 中且 `bsub` 可用（无 `bsub` 时返回 1）。
 - 提交成功且从 bsub 输出中提取到 jobid 时，回显 `Next steps`（`eda-log -f` / `eda-jobtop` / `eda-cancel`），退出码透传。LSF 的 `-o`/`-e` 日志在作业结束后才拷回共享目录；作业运行中请用 `eda-log -f`（底层 `bpeek`）查看实时输出。
-- `eda-run` 捕获 bsub 的 stdout 和 stderr 后统一回显到 **stdout**，`Next steps` 也在 stdout；脚本若解析 stdout 需知悉这一流语义。
+- `eda-run` / `eda-submit` 捕获 bsub 的 stdout 和 stderr 后统一回显到 **stdout**，`Next steps` 也在 stdout；脚本若解析 stdout 需知悉这一流语义。
 - 本期不支持作业数组；需要回归数组时请直接使用 `bsub -J "name[1-100]"`。
 - Virtuoso、Verdi 等 GUI 应用（`EDA_JOB_TYPE=gui`）不能通过 `eda-run` / `eda-submit` 提交；请使用 ETX 会话。确需批处理时，可显式设置 `EDA_JOB_TYPE=batch` 覆盖。
 - `eda-run` 不提供 `-m/--mem` 参数。内存需求由 LSF Application Profile 的 `RES_REQ` 统一管理；如需一次性调整，请直接使用 `bsub -R "rusage[mem=...]"` 或联系管理员增加 Profile。
@@ -283,7 +285,7 @@ Job Type        : batch
 Memory Policy   : rusage[mem=2000] (live from bapp)
 ```
 
-`EDA Application`、`LSF Profile`、`Default CPU` 和 `Job Type` 来自 `etc/eda.conf` 和 `etc/apps.d`；用户可以用环境变量或命令行参数覆盖。
+`EDA Application` 来自 module 或用户环境的 `EDA_APP`；`LSF Profile` 与 `Job Type` 来自 `etc/apps.d` / `etc/eda.conf`；`Default CPU` 来自两层配置或脚本内置默认值。用户可以用环境变量或命令行参数覆盖。
 
 `Memory Policy` 直接读取 `bapp -l <profile>` 的 `RES_REQ` 实时值。LSF 未加载或 `bapp` 不可用时，显示 profile 指针（`Managed by LSF profile ...`），不会猜测默认内存；实际内存始终由 LSF Application Profile 管理。
 
@@ -306,6 +308,8 @@ eda-submit run_simulation.sh -n 16
 
 用户透传的 `-app`、`-cwd`、`-J`、`-o`、`-e` 优先于 wrapper 自动注入的对应选项（检测到冲突时不注入默认项）。
 
+`eda-submit` 提交的是脚本文件，没有命令名可供解析，仍使用当前 module 上下文的 `EDA_APP`。混载 module 导致 GUI 误拦时，先 `module unload` 无关 module，或设置 `EDA_JOB_TYPE=batch` 覆盖；透传 `-app` 不会解除 GUI 保护。
+
 脚本内部应使用计算节点可访问的绝对路径，不能依赖提交终端的临时目录。
 
 ### 8.1 提交审计
@@ -318,7 +322,7 @@ eda-submit run_simulation.sh -n 16
 
 - 仅记录成功提交，失败提交不写。
 - 命令中的换行/回车清洗为空格；命令本身可以包含 `|`，解析时把第 8 字段起的余下全部内容作为命令。
-- `cwd`、`app` 中的换行/回车/竖线清洗为空格。
+- `cwd`、`app` 中的换行/回车/竖线清洗为空格；`app` 字段是 LSF Application Profile，不是 `EDA_APP` 应用名。
 - `eda-submit` 的 `ncpu`/`queue` 恒为 `-` 占位，因为脚本透传的 bsub 参数无法可靠解析。
 - 用户透传 `-app`/`-cwd` 时，审计记录用户实际生效的值。
 - `eda-run` 的命令字段是单个引号化命令串；`eda-submit` 的命令字段是脚本路径加实际 bsub 参数。
