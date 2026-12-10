@@ -253,7 +253,7 @@ if [ "$WITH_LSF_APPS" -eq 1 ]; then
         TMP_NEW=$(mktemp "$1/.lsb.applications.XXXXXX") || exit 1
         if [ -f "$LSB_APP_FILE" ]; then
             # 备份同样经 mktemp+mv：备份名可能被预置为符号链接，mv 只替换链接本身，不穿透写入
-            BAK_TMP=$(mktemp "$1/lsb.applications.bak.XXXXXX") || exit 1
+            BAK_TMP=$(mktemp "$1/lsb.applications.bak.XXXXXX") || { rm -f "$TMP_NEW"; exit 1; }
             cp -p "$LSB_APP_FILE" "$BAK_TMP" || { rm -f "$TMP_NEW" "$BAK_TMP"; exit 1; }
             mv "$BAK_TMP" "$LSB_APP_FILE.bak.$(date +%Y%m%d%H%M%S).$$" || { rm -f "$TMP_NEW" "$BAK_TMP"; exit 1; }
             # 先 cp -p 继承 mode/owner，再截断写入保留 inode 属性

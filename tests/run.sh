@@ -1460,7 +1460,7 @@ printf 'RACE SENTINEL\n' > "$TMP_ROOT/race-sentinel"
 LSF_ENVDIR="$LSF_RACE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1 &
 race_pid=$!
 race_now=$(date +%s)
-for s in 0 1 2 3; do
+for s in -1 0 1 2 3 4 5; do
     race_ts=$(date -d "@$((race_now + s))" +%Y%m%d%H%M%S)
     race_name="$RACE_DIR/lsb.applications.bak.$race_ts.$race_pid"
     [ -e "$race_name" ] || ln -s "$TMP_ROOT/race-sentinel" "$race_name" 2>/dev/null || true
