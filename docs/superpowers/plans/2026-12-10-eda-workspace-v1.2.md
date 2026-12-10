@@ -257,11 +257,12 @@ git commit -m "feat: common.sh 增加转义/校验/保护公共函数，缺库�
 
 ---
 
-### Task 3: 策略跟命令走（A4-②）
+### Task 3: 策略跟命令走（A4-②）+ Task 2 审查加固
 
 **Files:**
 - Modify: `etc/apps.d/spectre.conf` `etc/apps.d/vcs.conf` `etc/apps.d/verdi.conf` `etc/apps.d/virtuoso.conf`
-- Modify: `lib/eda/common.sh`（eda_resolve_app）
+- Modify: `lib/eda/common.sh`（eda_resolve_app + 加固）
+- Modify: `bin/eda-jobtop`（加载块移至脚本顶部）
 - Modify: `tests/run.sh`（第 15 节）
 
 - [ ] **Step 1: 写失败测试**
@@ -334,16 +335,95 @@ eda_resolve_app() {
 }
 ```
 
-- [ ] **Step 5: 全量测试通过**
+- [ ] **Step 5: Task 2 审查加固（common.sh + eda-jobtop）**
+
+5a. `eda_quote` 哨兵法保留末尾换行（替换现有实现）：
+
+```sh
+# 单引号安全转义：供 bsub 命令拼接与 dry-run 展示使用
+# 哨兵点号防止命令替换剥离参数末尾换行
+eda_quote() {
+    _eda_q=$(printf '%s.' "$1" | sed "s/'/'\\\\''/g")
+    _eda_q=${_eda_q%.}
+    printf "'%s'" "$_eda_q"
+}
+```
+
+5b. `eda_validate_profile` / `eda_validate_queue` 拒绝 `-` 开头（与 JOB_NAME 规则一致，纵深防御）：
+
+```sh
+eda_validate_profile() {
+    case "$1" in
+        ''|-*|*[!A-Za-z0-9._-]*)
+            eda_error "Invalid application profile: $1"
+            exit 2
+            ;;
+    esac
+}
+
+eda_validate_queue() {
+    case "$1" in
+        -*|*[!A-Za-z0-9._-]*)
+            eda_error "Invalid queue name: $1"
+            exit 2
+            ;;
+    esac
+}
+```
+
+5c. `bin/eda-jobtop`：把 EDA_ROOT + common.sh 必需加载块从参数解析之后移到脚本顶部（shebang/头注释之后、INTERVAL= 之前），内容不变。
+
+5d. `lib/eda/common.sh` 文件末尾补换行。
+
+5e. tests/run.sh 第 15 节追加加固断言：
+
+```sh
+# 转义保真：内嵌/末尾换行
+nl_out=$(EDA_ROOT="$ROOT" sh -c '
+    . "$EDA_ROOT/lib/eda/common.sh"
+    q=$(eda_quote "a
+b")
+    eval "set -- $q"
+    printf "argc=%s" "$#"
+    [ "$1" = "a
+b" ] && printf " preserved"
+')
+assert_contains "argc=1 preserved" "$nl_out" "quote: embedded newline preserved"
+
+# 校验器拒绝 - 开头
+EDA_ROOT="$ROOT" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_validate_profile "-J"' >/dev/null 2>&1
+assert_eq "2" "$?" "validate: profile leading dash rejected"
+EDA_ROOT="$ROOT" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_validate_queue "-q"' >/dev/null 2>&1
+assert_eq "2" "$?" "validate: queue leading dash rejected"
+
+# 缺库回归保护：全部命令（eda-help 除外），含 jobtop 带非法参数场景
+for _f in "$ROOT"/bin/eda-*; do
+    case "$_f" in */eda-help) continue ;; esac
+    _out=$(EDA_ROOT="$TMP_ROOT/broken-install" "$_f" </dev/null 2>&1)
+    _rc=$?
+    if [ "$_rc" -eq 1 ]; then
+        case "$_out" in
+            *"Incomplete installation"*) pass "missing lib: $(basename "$_f")" ;;
+            *) fail "missing lib: $(basename "$_f") message" ;;
+        esac
+    else
+        fail "missing lib: $(basename "$_f") exit code (got $_rc)"
+    fi
+done
+_out=$(EDA_ROOT="$TMP_ROOT/broken-install" "$ROOT/bin/eda-jobtop" --bogus </dev/null 2>&1)
+assert_eq "1" "$?" "missing lib: jobtop reports install error before usage"
+```
+
+- [ ] **Step 6: 全量测试通过**
 
 Run: `sh tests/run.sh`
 Expected: Failed: 0。
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add etc/apps.d/ lib/eda/common.sh tests/run.sh
-git commit -m "feat: 应用策略按提交命令名解析（EDA_APP_COMMANDS），修复混载误拦"
+git add etc/apps.d/ lib/eda/common.sh bin/eda-jobtop tests/run.sh
+git commit -m "feat: 应用策略按命令名解析（EDA_APP_COMMANDS）；转义保真与校验加固"
 ```
 
 ---
@@ -832,19 +912,6 @@ esac
 eda_prepare_logdir "$LOG_DIR"
 
 # 用户透传选项优先：扫描已注入选项，冲突则不注入默认项
-INJECT_APP=1 INJECT_CWD=1 INJECT_J=1 INJECT_O=1 INJECT_E=1
-for _a in "$@"; do
-    case "$_a" in
-        -app) INJECT_APP=0 ;;
-        -cwd) INJECT_CWD=0 ;;
-        -J)   INJECT_J=0 ;;
-        -o)   INJECT_O=0 ;;
-        -e)   INJECT_E=0 ;;
-    esac
-done
-unset _a
-
-# 用户透传选项优先：扫描已注入选项，冲突则不注入对应默认项
 INJECT_APP=1 INJECT_CWD=1 INJECT_J=1 INJECT_O=1 INJECT_E=1
 for _a in "$@"; do
     case "$_a" in
