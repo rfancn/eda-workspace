@@ -277,9 +277,11 @@ resolve_out=$(EDA_ROOT="$ROOT" sh -c '
     printf "%s\n" "$(eda_resolve_app verdi)"
     printf "[%s]\n" "$(eda_resolve_app unknown_cmd)"
 ')
-assert_contains "vcs" "$resolve_out" "resolve: vcs"
-assert_contains "simv" "$resolve_out" "resolve: simv maps vcs"
-assert_contains "[]" "$resolve_out" "resolve: unknown returns empty"
+assert_eq "vcs
+vcs
+spectre
+verdi
+[]" "$resolve_out" "resolve: command names map to app policies"
 
 # vcs+verdi 混载上下文：EDA_APP=verdi 时按命令仍解析出 vcs
 mixed_out=$(EDA_ROOT="$ROOT" EDA_APP=verdi sh -c '
@@ -496,6 +498,17 @@ assert_contains "ARGC=3 ARG1=/bin/echo ARG2=a b ARG3=it's" "$quote_out" "quote: 
 
 同时**更新第 5 节既有断言**为新格式：`"-app spectre"` → `"-app 'spectre'"`；`"-n 16"` → `"-n '16'"`；`"-J testjob"` → `"-J 'testjob'"`（日志路径断言不变，引号内仍含原路径子串）。第 5 节 fake bsub 会被本节覆盖，注意第 5 节需自带 fake bsub 定义或调整顺序：将第 5 节的 fake bsub 创建保留原样，第 16 节重新覆盖即可（第 5 节先执行）。
 
+**既有用例兼容（必做）**：新命令预检要求提交的命令存在于 PATH。第 5 节创建 FAKEBIN 后追加假可执行文件：
+
+```sh
+for c in spectre virtuoso vcs; do
+    printf '#!/bin/sh\nexit 0\n' > "$FAKEBIN/$c"
+    chmod +x "$FAKEBIN/$c"
+done
+```
+
+并给第 7 节 GUI 用例的调用加 `PATH="$FAKEBIN:$PATH"`（该节原本未含 FAKEBIN）。否则第 5/7 节会被命令预检拦截而失败。
+
 - [ ] **Step 2: 运行验证失败**
 
 Run: `sh tests/run.sh 2>&1 | grep -E "precheck:|bridge:|quote:"`
@@ -523,6 +536,11 @@ eda_require_profile() {
     fi
 }
 ```
+
+- [ ] **Step 3b: Task 3 审查跟进（小项）**
+
+1. `eda_resolve_app` 注释补两句契约：「调用方需传入命令的 basename」「无匹配也返回 0（输出空），调用方以输出是否为空判断」。
+2. tests/run.sh 第 1 节 `sh -n` 语法检查循环加入 `"$ROOT"/etc/apps.d/*.conf`（conf 写坏时不再静默丢失映射；resolver 的 stderr 抑制由此兜底）。
 
 - [ ] **Step 4: 整体重写 bin/eda-run**
 
