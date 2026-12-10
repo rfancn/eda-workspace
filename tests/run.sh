@@ -580,6 +580,15 @@ err_sub_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR
 assert_eq "1" "$(submit_count "$err_sub_out" "-e ")" "submit: user -e wins (no duplicate)"
 assert_contains "-e $TMP_ROOT/custom.err" "$err_sub_out" "submit: user -e value used"
 
+# 用户覆盖 -app/-cwd 后，审计第 4/3 字段记录用户值而非 wrapper 默认值
+mkdir -p "$TMP_ROOT/audit-custom-logs"
+custom_audit_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR="$TMP_ROOT/audit-custom-logs" "$ROOT/bin/eda-submit" "$TMP_ROOT/job2.sh" -app customapp -cwd "$TMP_ROOT/cwd-custom" 2>&1)
+if awk -F'|' -v app=customapp -v cwd="$TMP_ROOT/cwd-custom" 'NF==8 && $4==app && $3==cwd { found=1 } END { exit !found }' "$TMP_ROOT/audit-custom-logs/.eda-submit.log"; then
+    pass "submit: audit records user -app and -cwd"
+else
+    fail "submit: audit records user -app and -cwd"
+fi
+
 # 无冲突时五个默认项照常注入
 all_sub_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR="$TMP_ROOT/sub2-logs" "$ROOT/bin/eda-submit" "$TMP_ROOT/job2.sh" 2>&1)
 assert_eq "1" "$(submit_count "$all_sub_out" "-app ")" "submit: default app injected"
@@ -639,7 +648,35 @@ assert_eq "1" "$(submit_count "$optval_sub_out" "[-J]")" "submit: spaced -J supp
 assert_contains "[$TMP_ROOT/my out's.log]" "$optval_sub_out" "submit: user -o value with space/quote intact"
 assert_contains "[my job]" "$optval_sub_out" "submit: user -J value with space intact"
 
-# eda_run_bsub 参数守卫：不足 6 个参数返回 2，且不得杀死调用方 shell
+# 脏注入值保真：EDA_LOG_DIR 含空格+单引号+竖线，cwd 含空格/单引号/竖线
+dirty_dir="$TMP_ROOT/dir with 'quote'|pipe"
+dirty_logs="$TMP_ROOT/logs with 'quote'|pipe"
+mkdir -p "$dirty_dir"
+dirty_out=$(cd "$dirty_dir" && PATH="$TMP_ROOT/argv-bin:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR="$dirty_logs" "$ROOT/bin/eda-submit" "$TMP_ROOT/job2.sh" 2>&1)
+assert_eq "0" "$?" "submit: dirty injected values exit"
+assert_contains "[$dirty_dir]" "$dirty_out" "submit: dirty cwd argv intact"
+assert_contains "[$dirty_logs/job2.sh.%J.out]" "$dirty_out" "submit: dirty out log argv intact"
+assert_contains "[$dirty_logs/job2.sh.%J.err]" "$dirty_out" "submit: dirty err log argv intact"
+# 审计 cwd 的竖线替换为空格，固定字段不错位（cmd 保留竖线，NF 可 >8）
+dirty_audit_cwd=$(printf '%s' "$dirty_dir" | tr '\n\r|' '   ')
+if awk -F'|' -v cwd="$dirty_audit_cwd" 'NF>=8 && $3==cwd && $4=="spectre" && $7=="4242" { found=1 } END { exit !found }' "$dirty_logs/.eda-submit.log"; then
+    pass "submit: audit cwd pipe sanitized"
+else
+    fail "submit: audit cwd pipe sanitized"
+fi
+
+# 相对 EDA_LOG_DIR 绝对化：用户 -cwd 覆盖后 -o 仍锚定调用目录
+mkdir -p "$TMP_ROOT/rel-cwd"
+rel_out=$(cd "$TMP_ROOT/rel-cwd" && PATH="$TMP_ROOT/argv-bin:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR=rel-logs "$ROOT/bin/eda-submit" "$TMP_ROOT/job2.sh" -cwd "$TMP_ROOT/rel-elsewhere" 2>&1)
+assert_eq "0" "$?" "submit: relative log dir exit"
+assert_contains "[$TMP_ROOT/rel-cwd/rel-logs/job2.sh.%J.out]" "$rel_out" "submit: relative log dir made absolute"
+assert_contains "[$TMP_ROOT/rel-cwd/rel-logs/job2.sh.%J.err]" "$rel_out" "submit: relative err log made absolute"
+case "$rel_out" in
+    *"[$TMP_ROOT/rel-elsewhere/rel-logs"*) fail "submit: relative log not moved by -cwd" ;;
+    *) pass "submit: relative log not moved by -cwd" ;;
+esac
+
+# eda_run_bsub 参数守卫：不足 7 个参数返回 2，且不得杀死调用方 shell
 guard_out=$(EDA_ROOT="$ROOT" sh -c '
     . "$EDA_ROOT/lib/eda/common.sh"
     eda_run_bsub onlyone
@@ -657,8 +694,8 @@ EOF
 chmod +x "$TMP_ROOT/func-bin/bsub"
 nojob_out=$(EDA_ROOT="$ROOT" PATH="$TMP_ROOT/func-bin:$PATH" sh -c '
     . "$EDA_ROOT/lib/eda/common.sh"
-    eda_run_bsub "$1" spectre 8 default "echo hi" bsub
-' sh "$TMP_ROOT/nojob-logs" 2>&1)
+    eda_run_bsub "$1" spectre 8 default "echo hi" "$2" bsub
+' sh "$TMP_ROOT/nojob-logs" "$TMP_ROOT" 2>&1)
 nojob_rc=$?
 assert_eq "0" "$nojob_rc" "eda_run_bsub: rc passthrough without Job line"
 case "$nojob_out" in
@@ -682,8 +719,8 @@ EOF
 chmod +x "$TMP_ROOT/func-bin/bsub"
 noise_out=$(EDA_ROOT="$ROOT" PATH="$TMP_ROOT/func-bin:$PATH" sh -c '
     . "$EDA_ROOT/lib/eda/common.sh"
-    eda_run_bsub "$1" spectre 8 default "echo hi" bsub
-' sh "$TMP_ROOT/noise-logs" 2>&1)
+    eda_run_bsub "$1" spectre 8 default "echo hi" "$2" bsub
+' sh "$TMP_ROOT/noise-logs" "$TMP_ROOT" 2>&1)
 assert_contains "noise before" "$noise_out" "eda_run_bsub: noisy output preserved"
 assert_contains "eda-log -f 321" "$noise_out" "eda_run_bsub: jobid extracted amid noise"
 assert_eq "1" "$(printf '%s\n' "$noise_out" | grep -c "Next steps:")" "eda_run_bsub: hints printed once"
@@ -699,8 +736,8 @@ mkdir -p "$TMP_ROOT/sanitize-logs"
 san_out=$(EDA_ROOT="$ROOT" PATH="$TMP_ROOT/func-bin:$PATH" sh -c '
     . "$EDA_ROOT/lib/eda/common.sh"
     eda_run_bsub "$1" spectre 8 default "echo a
-b" bsub
-' sh "$TMP_ROOT/sanitize-logs" 2>&1)
+b" "$2" bsub
+' sh "$TMP_ROOT/sanitize-logs" "$TMP_ROOT" 2>&1)
 assert_contains "eda-log -f 654" "$san_out" "eda_run_bsub: sanitize still extracts jobid"
 if awk -F'|' 'NF==8 && $7=="654" && $8=="echo a b" { found=1 } END { exit !found }' "$TMP_ROOT/sanitize-logs/.eda-submit.log"; then
     pass "eda_run_bsub: audit newline sanitized"

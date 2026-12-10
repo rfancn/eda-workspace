@@ -183,5 +183,5 @@ echo "Submitting EDA job..."
 echo "Application: $APP"
 echo "CPU: $NCPU"
 
-eda_run_bsub "$LOG_DIR" "$APP" "$NCPU" "$QUEUE" "$CMD_QUOTED" bsub "$@" "$CMD_QUOTED"
+eda_run_bsub "$LOG_DIR" "$APP" "$NCPU" "$QUEUE" "$CMD_QUOTED" "${PWD:-$(pwd)}" bsub "$@" "$CMD_QUOTED"
 exit $?

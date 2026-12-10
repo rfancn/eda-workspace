@@ -134,13 +134,13 @@ eda_require_profile() {
 }
 
 # 运行 bsub：透传输出与退出码，提取 jobid 打印引导，写提交审计。
-# 用法: eda_run_bsub LOG_DIR APP NCPU QUEUE CMD_DISPLAY bsub [bsub选项...]
+# 用法: eda_run_bsub LOG_DIR APP NCPU QUEUE CMD_DISPLAY CWD_DISPLAY bsub [bsub选项...]
 # 调用方负责 stdin 重定向（如 eda-submit 的 < 脚本）。
 eda_run_bsub() {
     # dash 下 shift 越界会终止调用方 shell，先守参数个数
-    [ "$#" -ge 6 ] || { eda_error "eda_run_bsub: insufficient arguments"; return 2; }
-    _eda_logdir=$1 _eda_app=$2 _eda_ncpu=$3 _eda_queue=$4 _eda_cmd=$5
-    shift 5
+    [ "$#" -ge 7 ] || { eda_error "eda_run_bsub: insufficient arguments"; return 2; }
+    _eda_logdir=$1 _eda_app=$2 _eda_ncpu=$3 _eda_queue=$4 _eda_cmd=$5 _eda_cwd=$6
+    shift 6
     # 同时捕获 stdout/stderr，保证 bsub 的提示与错误原样回显
     _eda_out=$("$@" 2>&1)
     _eda_rc=$?
@@ -148,15 +148,14 @@ eda_run_bsub() {
     # 某行形如 "Job <123> is submitted to queue <...>."；输出前后有额外行也能提取
     _eda_jobid=$(printf '%s\n' "$_eda_out" | sed -n 's/^Job <\([0-9][0-9]*\)>.*/\1/p' | head -n 1)
     if [ "$_eda_rc" -eq 0 ] && [ -n "$_eda_logdir" ]; then
-        # 审计字段清洗：换行/回车替换为空格，避免破坏单行竖线格式
+        # 审计字段清洗：cmd 保留竖线；cwd 的换行/回车/竖线替换为空格，避免破坏 8 字段格式
         _eda_cmd=$(printf '%s' "$_eda_cmd" | tr '\n\r' '  ')
-        _eda_pwd=${PWD:-$(pwd)}
-        _eda_pwd=$(printf '%s' "$_eda_pwd" | tr '\n\r' '  ')
+        _eda_cwd=$(printf '%s' "$_eda_cwd" | tr '\n\r|' '   ')
         _eda_user=$(id -un 2>/dev/null || printf unknown)
         # 审计 best-effort：组重定向确保追加失败的错误也被静默，绝不阻塞提交
         {
             printf '%s|%s|%s|%s|%s|%s|%s|%s\n' \
-                "$(date '+%Y-%m-%d %H:%M:%S')" "${_eda_user:-unknown}" "$_eda_pwd" \
+                "$(date '+%Y-%m-%d %H:%M:%S')" "${_eda_user:-unknown}" "$_eda_cwd" \
                 "$_eda_app" "$_eda_ncpu" "${_eda_queue:-default}" \
                 "${_eda_jobid:-unknown}" "$_eda_cmd" \
                 >> "$_eda_logdir/.eda-submit.log"

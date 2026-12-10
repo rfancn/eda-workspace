@@ -35,7 +35,12 @@ fi
 eda_require_lsf bsub
 
 # 与 eda-run 保持一致的日志目录和文件名
+# 绝对化：用户覆盖 -cwd 时相对 -o 会按作业 cwd 解析，导致 eda-log 找不到日志
 LOG_DIR=${EDA_LOG_DIR:-logs}
+case "$LOG_DIR" in
+    /*) ;;
+    *) LOG_DIR="${PWD:-$(pwd)}/$LOG_DIR" ;;
+esac
 JOB_NAME=$(basename "$SCRIPT")
 case "$JOB_NAME" in
     ''|*[!A-Za-z0-9._-]*|-*)
@@ -46,8 +51,16 @@ esac
 eda_prepare_logdir "$LOG_DIR"
 
 # 用户透传选项优先：扫描已注入选项，冲突则不注入对应默认项
+# 同时用 _prev 跟踪用户相邻值，保证审计记录用户实际生效的 -app/-cwd
+AUDIT_APP=$APP
+AUDIT_CWD=${PWD:-$(pwd)}
 INJECT_APP=1 INJECT_CWD=1 INJECT_J=1 INJECT_O=1 INJECT_E=1
+_prev=""
 for _a in "$@"; do
+    case "$_prev" in
+        -app) AUDIT_APP=$_a ;;
+        -cwd) AUDIT_CWD=$_a ;;
+    esac
     case "$_a" in
         -app) INJECT_APP=0 ;;
         -cwd) INJECT_CWD=0 ;;
@@ -55,13 +68,15 @@ for _a in "$@"; do
         -o)   INJECT_O=0 ;;
         -e)   INJECT_E=0 ;;
     esac
+    _prev=$_a
 done
-unset _a
+unset _a _prev
 
 # 组装：注入项在前，用户透传参数原样追加在后
+# 任何新增注入值必须先经 eda_quote，否则 eval 还原 argv 时会被二次解析
 BSUB_ARGS=""
 [ "$INJECT_APP" -eq 1 ] && BSUB_ARGS="$BSUB_ARGS -app $(eda_quote "$APP")"
-[ "$INJECT_CWD" -eq 1 ] && BSUB_ARGS="$BSUB_ARGS -cwd $(eda_quote "$PWD")"
+[ "$INJECT_CWD" -eq 1 ] && BSUB_ARGS="$BSUB_ARGS -cwd $(eda_quote "${PWD:-$(pwd)}")"
 [ "$INJECT_J" -eq 1 ] && BSUB_ARGS="$BSUB_ARGS -J $(eda_quote "$JOB_NAME")"
 [ "$INJECT_O" -eq 1 ] && BSUB_ARGS="$BSUB_ARGS -o $(eda_quote "$LOG_DIR/$JOB_NAME.%J.out")"
 [ "$INJECT_E" -eq 1 ] && BSUB_ARGS="$BSUB_ARGS -e $(eda_quote "$LOG_DIR/$JOB_NAME.%J.err")"
@@ -69,5 +84,5 @@ BSUB_ARGS=""
 # 用 eval 安全还原注入项 argv（内容全部经 eda_quote），再追加用户参数
 eval "set -- $BSUB_ARGS \"\$@\""
 
-eda_run_bsub "$LOG_DIR" "$APP" "-" "-" "$SCRIPT $*" bsub "$@" < "$SCRIPT"
+eda_run_bsub "$LOG_DIR" "$AUDIT_APP" "-" "-" "$SCRIPT $*" "$AUDIT_CWD" bsub "$@" < "$SCRIPT"
 exit $?
