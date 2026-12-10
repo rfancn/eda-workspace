@@ -1005,6 +1005,26 @@ exit $?
    新增函数级用例：rc=0 但无 Job 行 → 审计 jobid=unknown、无引导；
    Job 行前后有噪声行 → 正确提取、引导一次。
 
+- [ ] **Step 3c: 质量审查修正（必做）**
+
+1. **审计保真**：冲突扫描时同步提取用户 `-app/-cwd` 的相邻值用于审计
+   （`_prev` 跟踪法：`case "$_prev" in -app) AUDIT_APP=$_a ;; -cwd) AUDIT_CWD=$_a ;; esac`，
+   初值 `AUDIT_APP=$APP`、`AUDIT_CWD=${PWD:-$(pwd)}`）。
+   `eda_run_bsub` 签名增加第 6 参 CWD_DISPLAY：
+   `LOG_DIR APP NCPU QUEUE CMD_DISPLAY CWD_DISPLAY bsub [...]`（守卫改 `$# -ge 7`），
+   审计 cwd 用该参数（清洗后）；eda-submit 传 `"$AUDIT_APP"`/`"$AUDIT_CWD"`，
+   eda-run 调用行同步传 `"${PWD:-$(pwd)}"`（仅允许改这一行）。
+   ncpu/queue 恒为 `-` 占位（文档定义）。
+2. **日志目录绝对化**（eda-submit）：`LOG_DIR` 赋值后加
+   `case "$LOG_DIR" in /*) ;; *) LOG_DIR="${PWD:-$(pwd)}/$LOG_DIR" ;; esac`
+   ——用户覆盖 `-cwd` 时相对 `-o` 会按作业 cwd 解析导致 eda-log 找不到日志，绝对化免疫。
+3. **统一 PWD**：注入 `-cwd` 用 `${PWD:-$(pwd)}`；common.sh 审计 cwd 清洗扩展为
+   `tr '\n\r|' '   '`（竖线替换为空格，保 8 字段；cmd 字段保留 `|`，按余下全部解析）。
+4. **eval 安全纪律注释**：BSUB_ARGS 组装处注明「任何新增注入值必须先经 eda_quote」。
+5. **测试补强**：用户覆盖 `-app/-cwd` 后审计第 4/3 字段为用户值（awk 断言）；
+   脏注入值用例（EDA_LOG_DIR 含空格+单引号、cwd 含空格/引号的子 shell cd）argv 保真；
+   相对 EDA_LOG_DIR → fake bsub 收到绝对 `-o` 路径。
+
 - [ ] **Step 4: 全量测试 + shellcheck**
 
 Run: `sh tests/run.sh && shellcheck -S error bin/eda-submit lib/eda/common.sh tests/run.sh`
@@ -1756,9 +1776,13 @@ eda-run --dry-run -n 16 spectre input.scs
 - eda-interactive 增加命令模式用法：`eda-interactive -n 8 -- ./simv +args`。
 - 内存说明改为：`eda-resources` 显示 `bapp -l` 的实时 RES_REQ；LSF 未加载时指路。
 - 作业数组：本期不支持，回归数组请直接用 `bsub -J "name[1-100]"`。
-- 提交审计说明（Task 5 审查建议）：`logs/.eda-submit.log` 每行 8 字段
+- 提交审计说明（Task 5/6 审查建议）：`logs/.eda-submit.log` 每行 8 字段
   `时间|用户|cwd|app|ncpu|queue|jobid|命令`，命令中的换行/回车清洗为空格，
   命令本身含 `|` 时以「第 8 字段起余下全部」解析；仅成功提交记录。
+  cwd 中的换行/回车/竖线清洗为空格；eda-submit 的 ncpu/queue 恒为 `-` 占位
+  （脚本透传无法解析）；用户覆盖 `-app/-cwd` 时审计记录用户值；
+  eda-run 命令字段为单个引号化命令串，eda-submit 为脚本路径+实际 bsub 参数。
+  eda-submit 的相对日志目录在提交前解析为绝对路径（免疫用户 `-cwd` 覆盖）。
 - 流语义说明：`eda-run`/`eda-submit` 捕获 bsub 输出后统一回显到 stdout
   （stderr 已合并），引导亦在 stdout；脚本若解析 stdout 需知悉。
 
