@@ -838,13 +838,17 @@ eda_run_bsub() {
     _eda_jobid=$(printf '%s\n' "$_eda_out" | sed -n 's/^Job <\([0-9][0-9]*\)>.*/\1/p' | head -n 1)
     if [ "$_eda_rc" -eq 0 ]; then
         # 审计 best-effort：写失败绝不阻塞提交
-        printf '%s|%s|%s|%s|%s|%s|%s|%s\n' \
-            "$(date '+%Y-%m-%d %H:%M:%S')" "${USER:-unknown}" "$PWD" \
-            "$_eda_app" "$_eda_ncpu" "${_eda_queue:-default}" \
-            "${_eda_jobid:-unknown}" "$_eda_cmd" \
-            >> "$_eda_logdir/.eda-submit.log" 2>/dev/null || true
+        # 组重定向先于内部 >> 生效，避免 dash 下 >> 失败噪声漏到 stderr
+        {
+            printf '%s|%s|%s|%s|%s|%s|%s|%s\n' \
+                "$(date '+%Y-%m-%d %H:%M:%S')" "${USER:-unknown}" "$PWD" \
+                "$_eda_app" "$_eda_ncpu" "${_eda_queue:-default}" \
+                "${_eda_jobid:-unknown}" "$_eda_cmd" \
+                >> "$_eda_logdir/.eda-submit.log"
+        } 2>/dev/null || true
     fi
-    if [ -n "$_eda_jobid" ]; then
+    # 双门控：提交成功且提取到 jobid 才引导（失败提交不误导用户）
+    if [ "$_eda_rc" -eq 0 ] && [ -n "$_eda_jobid" ]; then
         echo
         echo "Next steps:"
         echo "  eda-log -f $_eda_jobid     # view output in real time"
