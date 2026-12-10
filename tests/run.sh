@@ -2,6 +2,12 @@
 
 # EDA Workspace 测试脚本
 
+# 清理继承的 EDA_* 环境变量，避免开发者已 load module 时污染测试
+for _v in $(env | sed -n 's/^\(EDA_[A-Za-z0-9_]*\)=.*/\1/p'); do
+    unset "$_v"
+done
+unset _v
+
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd) || exit 1
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/eda-tests.XXXXXX") || exit 1
 trap 'rm -rf "$TMP_ROOT"' 0 1 2 15
@@ -180,6 +186,30 @@ fi
 install_out=$("$ROOT/install.sh" --dry-run --prefix "$TMP_ROOT/install-prefix")
 assert_contains "DRY-RUN: mkdir -p $TMP_ROOT/install-prefix" "$install_out" "install.sh: dry-run"
 assert_contains "安装完成" "$install_out" "install.sh: completion message"
+
+# 13. 配置优先级：apps.d > eda.conf，用户 env > 两者
+PRIO_ROOT="$TMP_ROOT/prio-root"
+mkdir -p "$PRIO_ROOT/etc/apps.d"
+cat > "$PRIO_ROOT/etc/eda.conf" <<'EOF'
+EDA_LOG_DIR=${EDA_LOG_DIR:-global-logs}
+EDA_DEFAULT_NCPU=${EDA_DEFAULT_NCPU:-2}
+EOF
+cat > "$PRIO_ROOT/etc/apps.d/spectre.conf" <<'EOF'
+EDA_LSF_APP=${EDA_LSF_APP:-spectre}
+EDA_LOG_DIR=${EDA_LOG_DIR:-spectre-logs}
+EDA_DEFAULT_NCPU=${EDA_DEFAULT_NCPU:-8}
+EOF
+prio_val() {
+    (
+        EDA_ROOT="$PRIO_ROOT"
+        EDA_APP=spectre
+        export EDA_ROOT EDA_APP
+        if [ $# -gt 0 ]; then export "$@"; fi
+        sh -c '. "$1/lib/eda/config.sh"; printf "%s|%s" "${EDA_LOG_DIR:-}" "${EDA_DEFAULT_NCPU:-}"' sh "$ROOT"
+    )
+}
+assert_eq "spectre-logs|8" "$(prio_val)" "priority: apps.d overrides eda.conf"
+assert_eq "user-logs|32" "$(prio_val EDA_LOG_DIR=user-logs EDA_DEFAULT_NCPU=32)" "priority: user env overrides both"
 
 echo
 echo "Passed: $passed"
