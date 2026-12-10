@@ -1906,6 +1906,8 @@ Expected: 安装成功输出；`已插入: #INCLUDE ...`；提示 badmin reconfi
 Expected: spectre 显示 RES_REQ；未定义 profile 输出 "No application profiles..." 类信息。
 **必查清单（Task 9 审查要求）**：
 - 前缀冲突：`bapp -l spectre` 在同时存在 spectre_highmem 时的实际输出（是否只含 spectre）；
+  若站点使用连字符/点号命名（spectre-highmem、spectre.v2），grep -Fqw 词边界会放行
+  外来值——届时改为锚定 Application Name 行精确比较（Task 9 复审观察）；
 - RES_REQ 行形态：`:` / `=`、大小写、行尾 CR/尾随空格；
 - 未定义 profile 的确切消息与退出码。
 **若实际输出格式与 Task 4/9 的解析模式不符，按实际输出修正 eda_require_profile /
