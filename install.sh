@@ -55,8 +55,25 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+# 必须为绝对路径，后续 rm -rf 只允许落在规范化后的包属子目录
 case "$PREFIX" in
-    ''|/)
+    /*) ;;
+    *)
+        echo "ERROR: Prefix must be an absolute path: $PREFIX" >&2
+        exit 2
+        ;;
+esac
+
+# 折叠重复斜杠并去除末尾单个斜杠（根目录保持原样，交给下方非法检查拒绝）
+PREFIX=$(printf '%s' "$PREFIX" | sed 's|//*|/|g')
+case "$PREFIX" in
+    /) ;;
+    */) PREFIX=${PREFIX%/} ;;
+esac
+
+# 拒绝根目录及 . / .. 路径分量
+case "$PREFIX" in
+    /|*/.|*/..|*/./*|*/../*)
         echo "ERROR: Invalid prefix: $PREFIX" >&2
         exit 2
         ;;
@@ -90,12 +107,24 @@ copy_file() {
     run cp -a "$src" "$dst"
 }
 
-if [ "$SCRIPT_DIR" != "$PREFIX" ]; then
+# 以物理路径比较源目录与目标目录，避免 "."、尾斜杠或符号链接导致误判
+SCRIPT_DIR_CANON=$(CDPATH= cd -- "$SCRIPT_DIR" && pwd -P) || exit 1
+if [ -d "$PREFIX" ]; then
+    PREFIX_CANON=$(CDPATH= cd -- "$PREFIX" && pwd -P) || exit 1
+else
+    PREFIX_CANON=$PREFIX
+fi
+
+if [ "$SCRIPT_DIR_CANON" != "$PREFIX_CANON" ]; then
     run mkdir -p "$PREFIX"
 
     for dir in bin lib modulefiles doc tests; do
         if [ ! -d "$SCRIPT_DIR/$dir" ]; then
             if [ "$dir" = "tests" ]; then
+                # tests 可选：源缺失时清理目标端既有的包属 tests 目录
+                if [ -e "$PREFIX/tests" ]; then
+                    run rm -rf -- "$PREFIX/tests"
+                fi
                 continue
             fi
             echo "ERROR: Missing source directory: $SCRIPT_DIR/$dir" >&2
@@ -103,7 +132,7 @@ if [ "$SCRIPT_DIR" != "$PREFIX" ]; then
         fi
         echo "安装目录: $PREFIX/$dir（整体替换）"
         if [ -e "$PREFIX/$dir" ]; then
-            run rm -rf "$PREFIX/$dir"
+            run rm -rf -- "$PREFIX/$dir"
         fi
         run cp -a "$SCRIPT_DIR/$dir" "$PREFIX/"
     done
@@ -148,7 +177,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
         find "$PREFIX/modulefiles" -type f -exec chmod 644 {} \;
     fi
     for f in "$PREFIX"/doc/* "$PREFIX"/tests/*; do
-        [ -e "$f" ] && chmod 644 "$f"
+        [ -f "$f" ] && chmod 644 "$f"
     done
     [ -e "$PREFIX/install.sh" ] && chmod 755 "$PREFIX/install.sh"
 fi
@@ -159,7 +188,7 @@ if [ "$WITH_PROFILE" -eq 1 ]; then
         echo "DRY-RUN: write /etc/profile.d/eda.sh"
         echo "DRY-RUN: write /etc/profile.d/eda.csh"
     else
-        cat > /etc/profile.d/eda.sh <<EOF
+        cat > /etc/profile.d/eda.sh <<EOF || { echo "ERROR: Failed to write /etc/profile.d loader" >&2; exit 1; }
 #!/bin/sh
 : "\${EDA_ROOT:=$PREFIX}"
 export EDA_ROOT
@@ -167,13 +196,13 @@ if [ -r "$PREFIX/etc/profile.d/eda.sh" ]; then
     . "$PREFIX/etc/profile.d/eda.sh"
 fi
 EOF
-        cat > /etc/profile.d/eda.csh <<EOF
+        cat > /etc/profile.d/eda.csh <<EOF || { echo "ERROR: Failed to write /etc/profile.d loader" >&2; exit 1; }
 if ( ! \$?EDA_ROOT ) setenv EDA_ROOT $PREFIX
 if ( -r "$PREFIX/etc/profile.d/eda.csh" ) then
     source "$PREFIX/etc/profile.d/eda.csh"
 endif
 EOF
-        chmod 644 /etc/profile.d/eda.sh /etc/profile.d/eda.csh
+        chmod 644 /etc/profile.d/eda.sh /etc/profile.d/eda.csh || { echo "ERROR: Failed to write /etc/profile.d loader" >&2; exit 1; }
     fi
 fi
 

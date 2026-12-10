@@ -1165,6 +1165,57 @@ else
     esac
 fi
 
+# 非法 PREFIX：必须在任何写入前以 rc 2 拒绝，且不打印完成信息
+inst_reject() {
+    label=$1
+    bad_prefix=$2
+    out=$(cd "$TMP_ROOT" && "$ROOT/install.sh" --prefix "$bad_prefix" 2>&1)
+    rc=$?
+    assert_eq "2" "$rc" "install: reject $label"
+    case "$out" in
+        *"安装完成"*) fail "install: reject $label (no false success)" ;;
+        *) pass "install: reject $label (no false success)" ;;
+    esac
+}
+inst_reject "duplicate slashes" "//"
+inst_reject "dot component" "/./"
+inst_reject "parent component" "/tmp/.."
+inst_reject "relative path" "relative-prefix"
+inst_reject "dash-prefixed value" "-rf"
+# $PWD 在进入子目录后展开，避免 RED 阶段误操作仓库
+pwd_dot_out=$(cd "$TMP_ROOT" && "$ROOT/install.sh" --prefix "$PWD/." 2>&1)
+pwd_dot_rc=$?
+assert_eq "2" "$pwd_dot_rc" "install: reject PWD dot"
+case "$pwd_dot_out" in
+    *"安装完成"*) fail "install: reject PWD dot (no false success)" ;;
+    *) pass "install: reject PWD dot (no false success)" ;;
+esac
+
+# 就地安装（含符号链接等价前缀）：规范化比较后跳过复制，包属目录不被删除
+INPLACE_ROOT="$TMP_ROOT/repo-copy"
+mkdir -p "$INPLACE_ROOT"
+cp -a "$ROOT/bin" "$ROOT/lib" "$ROOT/modulefiles" "$ROOT/doc" "$ROOT/etc" "$ROOT/tests" "$ROOT/install.sh" "$INPLACE_ROOT/"
+"$INPLACE_ROOT/install.sh" --prefix "$INPLACE_ROOT" >/dev/null 2>&1
+assert_eq "0" "$?" "install: in-place prefix exits 0"
+if [ -f "$INPLACE_ROOT/bin/eda-run" ]; then pass "install: in-place package intact"; else fail "install: in-place package intact"; fi
+ln -s "$INPLACE_ROOT" "$TMP_ROOT/repo-link"
+"$INPLACE_ROOT/install.sh" --prefix "$TMP_ROOT/repo-link" >/dev/null 2>&1
+assert_eq "0" "$?" "install: symlink-equal prefix exits 0"
+if [ -f "$INPLACE_ROOT/bin/eda-run" ]; then pass "install: symlink-equal package intact"; else fail "install: symlink-equal package intact"; fi
+
+# tests 源缺失时，升级应清理已存在的包属 tests 目录
+SRC_NO_TESTS="$TMP_ROOT/src-no-tests"
+mkdir -p "$SRC_NO_TESTS"
+cp -a "$ROOT/bin" "$ROOT/lib" "$ROOT/modulefiles" "$ROOT/doc" "$ROOT/etc" "$ROOT/install.sh" "$SRC_NO_TESTS/"
+mkdir -p "$TMP_ROOT/inst-notests/tests"
+touch "$TMP_ROOT/inst-notests/tests/stale"
+"$SRC_NO_TESTS/install.sh" --prefix "$TMP_ROOT/inst-notests" >/dev/null 2>&1
+if [ -e "$TMP_ROOT/inst-notests/tests" ]; then
+    fail "install: stale tests dir removed"
+else
+    pass "install: stale tests dir removed"
+fi
+
 # 整体替换清除残留 + site 骨架 + etc/lsf 落盘
 INST_PREFIX="$TMP_ROOT/inst-full"
 mkdir -p "$INST_PREFIX/bin"
@@ -1183,7 +1234,7 @@ DRY_PREFIX="$TMP_ROOT/inst-dry"
 mkdir -p "$DRY_PREFIX/bin"
 touch "$DRY_PREFIX/bin/eda-obsolete"
 inst_dry_out=$("$ROOT/install.sh" --dry-run --prefix "$DRY_PREFIX")
-assert_contains "DRY-RUN: rm -rf $DRY_PREFIX/bin" "$inst_dry_out" "install: dry-run prints rm"
+assert_contains "DRY-RUN: rm -rf -- $DRY_PREFIX/bin" "$inst_dry_out" "install: dry-run prints rm"
 if [ -e "$DRY_PREFIX/bin/eda-obsolete" ]; then
     pass "install: dry-run keeps stale file"
 else
