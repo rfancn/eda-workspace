@@ -1073,6 +1073,24 @@ else
     echo "SKIP: csh not found (decoy guard check)"
 fi
 
+# 包层后缀诱饵：/opt/shared/eda/modulefiles 不得被误判为已包含包路径
+pkg_decoy=/opt/shared/eda/modulefiles
+pkg_decoy_expected="/shared/eda/site/modulefiles:/shared/eda/modulefiles:$pkg_decoy"
+sh_pkg_decoy_out=$(MODULEPATH="$pkg_decoy" EDA_ROOT=/shared/eda sh -c '. "$1/etc/profile.d/eda.sh"; printf "%s" "$MODULEPATH"' sh "$ROOT")
+assert_eq "$pkg_decoy_expected" "$sh_pkg_decoy_out" "profile.d: sh package guard ignores suffix decoy"
+if command -v csh >/dev/null 2>&1; then
+    csh_pkg_decoy_out=$(csh -f <<EOF
+setenv EDA_ROOT /shared/eda
+setenv MODULEPATH "$pkg_decoy"
+source "$ROOT/etc/profile.d/eda.csh"
+echo "\$MODULEPATH"
+EOF
+)
+    assert_eq "$pkg_decoy_expected" "$csh_pkg_decoy_out" "profile.d: csh package guard ignores suffix decoy"
+else
+    echo "SKIP: csh not found (package decoy guard check)"
+fi
+
 # eda/base 行为级测试：stub module 命令后 source，验证前缀与覆盖语义
 if command -v tclsh >/dev/null 2>&1; then
     base_harness="$TMP_ROOT/base_harness.tcl"
@@ -1129,6 +1147,58 @@ EOF
 else
     echo "SKIP: tclsh not found (eda/base checks)"
 fi
+
+# 23. install.sh 失败检测 / 整体替换 / site 骨架 / etc/lsf
+# 不可写 prefix → 非零退出且无「安装完成」
+mkdir -p "$TMP_ROOT/ro-prefix"
+chmod 555 "$TMP_ROOT/ro-prefix"
+inst_fail_out=$("$ROOT/install.sh" --prefix "$TMP_ROOT/ro-prefix/sub" 2>&1)
+inst_fail_rc=$?
+chmod 755 "$TMP_ROOT/ro-prefix"
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP: root 下不可写目录用例无意义"
+else
+    assert_eq "1" "$inst_fail_rc" "install: failure exit code"
+    case "$inst_fail_out" in
+        *"安装完成"*) fail "install: no false success" ;;
+        *) pass "install: no false success" ;;
+    esac
+fi
+
+# 整体替换清除残留 + site 骨架 + etc/lsf 落盘
+INST_PREFIX="$TMP_ROOT/inst-full"
+mkdir -p "$INST_PREFIX/bin"
+touch "$INST_PREFIX/bin/eda-obsolete"
+"$ROOT/install.sh" --prefix "$INST_PREFIX" >/dev/null 2>&1
+if [ -e "$INST_PREFIX/bin/eda-obsolete" ]; then
+    fail "install: stale package file removed"
+else
+    pass "install: stale package file removed"
+fi
+if [ -d "$INST_PREFIX/site/modulefiles" ]; then pass "install: site skeleton created"; else fail "install: site skeleton created"; fi
+if [ -f "$INST_PREFIX/etc/lsf/lsb.applications.eda" ]; then pass "install: lsf profiles shipped"; else fail "install: lsf profiles shipped"; fi
+
+# dry-run 只打印 rm，不实际删除
+DRY_PREFIX="$TMP_ROOT/inst-dry"
+mkdir -p "$DRY_PREFIX/bin"
+touch "$DRY_PREFIX/bin/eda-obsolete"
+inst_dry_out=$("$ROOT/install.sh" --dry-run --prefix "$DRY_PREFIX")
+assert_contains "DRY-RUN: rm -rf $DRY_PREFIX/bin" "$inst_dry_out" "install: dry-run prints rm"
+if [ -e "$DRY_PREFIX/bin/eda-obsolete" ]; then
+    pass "install: dry-run keeps stale file"
+else
+    fail "install: dry-run keeps stale file"
+fi
+
+# site 内容与 etc/eda.conf 站点修改在重装后保留
+echo keep > "$INST_PREFIX/site/modulefiles/keepfile"
+printf '\n# site edit\n' >> "$INST_PREFIX/etc/eda.conf"
+"$ROOT/install.sh" --prefix "$INST_PREFIX" >/dev/null 2>&1
+if [ -f "$INST_PREFIX/site/modulefiles/keepfile" ]; then pass "install: site content preserved"; else fail "install: site content preserved"; fi
+case "$(cat "$INST_PREFIX/etc/eda.conf")" in
+    *"# site edit"*) pass "install: etc/eda.conf site edit preserved" ;;
+    *) fail "install: etc/eda.conf site edit preserved" ;;
+esac
 
 echo
 echo "Passed: $passed"

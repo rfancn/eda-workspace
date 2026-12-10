@@ -71,7 +71,7 @@ run() {
     if [ "$DRY_RUN" -eq 1 ]; then
         echo "DRY-RUN: $*"
     else
-        "$@"
+        "$@" || { echo "ERROR: Command failed: $*" >&2; exit 1; }
     fi
 }
 
@@ -93,19 +93,20 @@ copy_file() {
 if [ "$SCRIPT_DIR" != "$PREFIX" ]; then
     run mkdir -p "$PREFIX"
 
-    for dir in bin lib modulefiles doc; do
+    for dir in bin lib modulefiles doc tests; do
         if [ ! -d "$SCRIPT_DIR/$dir" ]; then
+            if [ "$dir" = "tests" ]; then
+                continue
+            fi
             echo "ERROR: Missing source directory: $SCRIPT_DIR/$dir" >&2
             exit 1
         fi
-        echo "安装目录: $PREFIX/$dir"
+        echo "安装目录: $PREFIX/$dir（整体替换）"
+        if [ -e "$PREFIX/$dir" ]; then
+            run rm -rf "$PREFIX/$dir"
+        fi
         run cp -a "$SCRIPT_DIR/$dir" "$PREFIX/"
     done
-
-    if [ -d "$SCRIPT_DIR/tests" ]; then
-        echo "安装目录: $PREFIX/tests"
-        run cp -a "$SCRIPT_DIR/tests" "$PREFIX/"
-    fi
 
     # 全局和应用配置：默认保留已有文件
     copy_file "$SCRIPT_DIR/etc/eda.conf" "$PREFIX/etc/eda.conf" 0
@@ -113,6 +114,17 @@ if [ "$SCRIPT_DIR" != "$PREFIX" ]; then
         [ -e "$f" ] || continue
         copy_file "$f" "$PREFIX/etc/apps.d/$(basename "$f")" 0
     done
+
+    # LSF profile 内置文件：项目包属，随包更新
+    if [ -d "$SCRIPT_DIR/etc/lsf" ]; then
+        for f in "$SCRIPT_DIR"/etc/lsf/*; do
+            [ -e "$f" ] || continue
+            copy_file "$f" "$PREFIX/etc/lsf/$(basename "$f")" 1
+        done
+    fi
+
+    # site 站点层骨架：只创建，永不覆盖内容
+    run mkdir -p "$PREFIX/site/modulefiles"
 
     # profile.d 属于代码，始终更新
     for f in "$SCRIPT_DIR"/etc/profile.d/*; do
@@ -135,6 +147,9 @@ if [ "$DRY_RUN" -eq 0 ]; then
     if [ -d "$PREFIX/modulefiles" ]; then
         find "$PREFIX/modulefiles" -type f -exec chmod 644 {} \;
     fi
+    for f in "$PREFIX"/doc/* "$PREFIX"/tests/*; do
+        [ -e "$f" ] && chmod 644 "$f"
+    done
     [ -e "$PREFIX/install.sh" ] && chmod 755 "$PREFIX/install.sh"
 fi
 
@@ -146,11 +161,14 @@ if [ "$WITH_PROFILE" -eq 1 ]; then
     else
         cat > /etc/profile.d/eda.sh <<EOF
 #!/bin/sh
+: "\${EDA_ROOT:=$PREFIX}"
+export EDA_ROOT
 if [ -r "$PREFIX/etc/profile.d/eda.sh" ]; then
     . "$PREFIX/etc/profile.d/eda.sh"
 fi
 EOF
         cat > /etc/profile.d/eda.csh <<EOF
+if ( ! \$?EDA_ROOT ) setenv EDA_ROOT $PREFIX
 if ( -r "$PREFIX/etc/profile.d/eda.csh" ) then
     source "$PREFIX/etc/profile.d/eda.csh"
 endif
@@ -160,6 +178,10 @@ EOF
 fi
 
 if [ "$DRY_RUN" -eq 0 ]; then
+    if [ ! -d "$PREFIX/bin" ]; then
+        echo "ERROR: Install target bin/ missing; installation failed." >&2
+        exit 1
+    fi
     failed=0
     for f in "$PREFIX"/bin/*; do
         [ -e "$f" ] || continue

@@ -1,0 +1,47 @@
+# EDA Workspace 内置 LSF Application Profile（项目维护，随版本更新）
+# 站点接入：在集群 lsb.applications 顶部加一行（install.sh --with-lsf-apps 可自动完成）：
+#   #INCLUDE "/shared/eda/etc/lsf/lsb.applications.eda"
+# 然后 badmin reconfig 生效。站点定制请写本地 lsb.applications 自有段（避免同名），
+# 或复制本文件自维护后 include 自己的副本。mem 数值语义取决于
+# RESOURCE_RESERVE_PER_SLOT、资源单位与队列配置。
+
+Begin Application
+NAME = spectre
+DESCRIPTION = Cadence Spectre Simulation
+QUEUE = normal
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = spectre_highmem
+DESCRIPTION = Cadence Spectre High Memory
+QUEUE = highmem
+RES_REQ = rusage[mem=8000]
+End Application
+
+Begin Application
+NAME = vcs
+DESCRIPTION = Synopsys VCS Simulation
+QUEUE = normal
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = vcs_parallel
+DESCRIPTION = Synopsys VCS Parallel Simulation
+QUEUE = normal
+RES_REQ = rusage[mem=4000]
+End Application
+
+Begin Application
+NAME = verdi
+DESCRIPTION = Synopsys Verdi
+QUEUE = interactive
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = generic
+DESCRIPTION = Generic EDA Batch Job
+QUEUE = normal
+End Application
