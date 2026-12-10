@@ -132,3 +132,34 @@ eda_require_profile() {
         exit 1
     fi
 }
+
+# 运行 bsub：透传输出与退出码，提取 jobid 打印引导，写提交审计。
+# 用法: eda_run_bsub LOG_DIR APP NCPU QUEUE CMD_DISPLAY bsub [bsub选项...]
+# 调用方负责 stdin 重定向（如 eda-submit 的 < 脚本）。
+eda_run_bsub() {
+    _eda_logdir=$1 _eda_app=$2 _eda_ncpu=$3 _eda_queue=$4 _eda_cmd=$5
+    shift 5
+    # 同时捕获 stdout/stderr，保证 bsub 的提示与错误原样回显
+    _eda_out=$("$@" 2>&1)
+    _eda_rc=$?
+    printf '%s\n' "$_eda_out"
+    # 首行形如 "Job <123> is submitted to queue <...>."；输出前后有额外行也能提取
+    _eda_jobid=$(printf '%s\n' "$_eda_out" | sed -n 's/^Job <\([0-9][0-9]*\)>.*/\1/p' | head -n 1)
+    if [ "$_eda_rc" -eq 0 ]; then
+        # 审计 best-effort：写失败绝不阻塞提交
+        printf '%s|%s|%s|%s|%s|%s|%s|%s\n' \
+            "$(date '+%Y-%m-%d %H:%M:%S')" "${USER:-unknown}" "$PWD" \
+            "$_eda_app" "$_eda_ncpu" "${_eda_queue:-default}" \
+            "${_eda_jobid:-unknown}" "$_eda_cmd" \
+            >> "$_eda_logdir/.eda-submit.log" 2>/dev/null || true
+    fi
+    # 仅在成功提取到 jobid 时打印下一步引导；失败提交不误导用户
+    if [ -n "$_eda_jobid" ]; then
+        printf '\n'
+        printf '%s\n' "Next steps:"
+        printf '%s\n' "  eda-log -f $_eda_jobid     # view output in real time"
+        printf '%s\n' "  eda-jobtop $_eda_jobid     # view CPU / memory usage"
+        printf '%s\n' "  eda-cancel $_eda_jobid     # cancel job"
+    fi
+    return "$_eda_rc"
+}

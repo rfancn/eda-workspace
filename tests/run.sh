@@ -473,6 +473,47 @@ assert_eq "0" "$?" "precheck: profile exact name accepted"
 EDA_ROOT="$ROOT" PATH="$TMP_ROOT/dot-bin:/usr/bin:/bin" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_require_profile spectre.highmem' >/dev/null 2>&1
 assert_eq "1" "$?" "precheck: profile dot is literal"
 
+# 17. 提交反馈与审计
+cat > "$FAKEBIN/bsub" <<'EOF'
+#!/bin/sh
+echo "Job <777> is submitted to queue <normal>."
+EOF
+chmod +x "$FAKEBIN/bsub"
+fb_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -J fb -o "$TMP_ROOT/fb-logs" /bin/echo hi 2>&1)
+fb_rc=$?
+assert_eq "0" "$fb_rc" "feedback: exit code passthrough"
+assert_contains "Job <777>" "$fb_out" "feedback: bsub output preserved"
+assert_contains "eda-log -f 777" "$fb_out" "feedback: log hint"
+assert_contains "eda-jobtop 777" "$fb_out" "feedback: jobtop hint"
+assert_contains "eda-cancel 777" "$fb_out" "feedback: cancel hint"
+assert_contains "|spectre|8|" "$(cat "$TMP_ROOT/fb-logs/.eda-submit.log")" "audit: fields recorded"
+assert_contains "777" "$(cat "$TMP_ROOT/fb-logs/.eda-submit.log")" "audit: jobid recorded"
+
+# bsub 失败：退出码透传、无引导
+cat > "$FAKEBIN/bsub" <<'EOF'
+#!/bin/sh
+echo "some LSF error" >&2
+exit 3
+EOF
+chmod +x "$FAKEBIN/bsub"
+fail_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -J ff -o "$TMP_ROOT/fb-logs" /bin/echo hi 2>&1)
+fail_rc=$?
+assert_eq "3" "$fail_rc" "feedback: failure exit passthrough"
+case "$fail_out" in *"Next steps"*) fail "feedback: no hints on failure" ;; *) pass "feedback: no hints on failure" ;; esac
+
+# 审计 best-effort：审计文件本身不可写时提交仍成功
+# （把 .eda-submit.log 预先做成目录，追加写必然失败；root/非 root 行为一致）
+mkdir -p "$TMP_ROOT/audit-logs/.eda-submit.log"
+cat > "$FAKEBIN/bsub" <<'EOF'
+#!/bin/sh
+echo "Job <888> is submitted to queue <normal>."
+EOF
+chmod +x "$FAKEBIN/bsub"
+ro_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -J ro -o "$TMP_ROOT/audit-logs" /bin/echo hi 2>&1)
+ro_rc=$?
+assert_eq "0" "$ro_rc" "audit: unwritable audit file does not block submission"
+assert_contains "eda-log -f 888" "$ro_out" "audit: hints still printed"
+
 echo
 echo "Passed: $passed"
 echo "Failed: $failed"
