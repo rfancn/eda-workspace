@@ -63,6 +63,7 @@ sudo ./install.sh --prefix /shared/eda --with-profile
 也可以手动部署。**手工部署仅适用于首次部署；升级必须使用 `install.sh`**（它按 §10 的所有权边界整体替换包属目录）。如果目标已有 `etc/`，不要直接覆盖，至少先备份 `etc/eda.conf` 与 `etc/apps.d/`；`site/modulefiles` 骨架仅由 `install.sh` 创建，手工部署需自行创建：
 
 ```sh
+mkdir -p /shared/eda
 cp -a bin lib modulefiles doc /shared/eda/
 cp -a etc /shared/eda/    # 目标已有 etc/ 时不要执行：先备份 eda.conf 与 apps.d/
 mkdir -p /shared/eda/site/modulefiles
@@ -431,13 +432,15 @@ End Resource
 ```sh
 # 组名按站点实际调整
 # 包属目录：管理员所有，普通用户只读
-chown -R root:eda /shared/eda/bin /shared/eda/lib /shared/eda/modulefiles /shared/eda/doc /shared/eda/tests
-chmod -R g-w,o-w /shared/eda/bin /shared/eda/lib /shared/eda/modulefiles /shared/eda/doc /shared/eda/tests
+chown -R root:eda /shared/eda/bin /shared/eda/lib /shared/eda/modulefiles /shared/eda/doc /shared/eda/tests /shared/eda/etc/lsf /shared/eda/etc/profile.d
+chmod -R g-w,o-w /shared/eda/bin /shared/eda/lib /shared/eda/modulefiles /shared/eda/doc /shared/eda/tests /shared/eda/etc/lsf /shared/eda/etc/profile.d
 
 # 站点配置与 site/：保留管理员组写权限
 chown -R edaadmin:eda /shared/eda/etc/eda.conf /shared/eda/etc/apps.d /shared/eda/site
 chmod -R g+w,o-w /shared/eda/etc/eda.conf /shared/eda/etc/apps.d /shared/eda/site
 ```
+
+`install.sh` 本身也应由管理员所有并保持 `755`，避免被替换。
 
 建议：
 
@@ -555,7 +558,7 @@ if { ![info exists ::env(SNPSLMD_LICENSE_FILE)] } {
 
 - 升级前备份包属目录（至少 `bin/ lib/ modulefiles/ doc/ tests/`、`etc/lsf/`、`etc/profile.d/`），本项目不提供自动回滚机制。
 - `etc/lsf` 与 `etc/profile.d` 随包更新：如果上游重命名或删除了文件，目标端旧文件不会自动清理，需要手工删除。
-- `--with-profile` 生成的 loader 会把 `EDA_ROOT` 设为安装前缀；非默认前缀部署时不要手工改回 `/shared/eda`。
+- `--with-profile` 生成的 loader 仅在 `EDA_ROOT` 未设置时将其设为安装前缀；非默认前缀部署时不要手工改回 `/shared/eda`。
 - `--with-lsf-apps` 的校验与写入发生在文件复制与权限设置完成之后（最终语法校验之前）；其失败（rc 1）不代表主安装失败，主安装产物保留。
 - `lsb.applications` 的权限与属主在以 root 运行安装程序时被保留；新建文件权限为 `644`。
 - 安装脚本失败即报错退出，不会出现「安装完成」的假成功；`--dry-run` 会如实预览整体替换动作。

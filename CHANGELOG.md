@@ -6,7 +6,7 @@
 
 ### Added
 
-- 策略按提交命令名解析（`EDA_APP_COMMANDS`），修复混载 module 的 GUI 误拦与策略错位
+- 策略按提交命令名解析（`EDA_APP_COMMANDS`），修复混载 module 的 GUI 误拦与策略错位（`eda-run` / `eda-interactive` 命令模式；`eda-submit` 仍按 `EDA_APP` 上下文，见用户指南）
 - `eda-run` 提交前预检：命令存在性、LSF profile 已定义
 - 提交后回显 jobid 与下一步引导（`eda-log -f` / `eda-jobtop` / `eda-cancel`）
 - `--dry-run` 输出引号安全、可复制执行的完整 bsub 命令（命令桥）

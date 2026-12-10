@@ -61,6 +61,7 @@ sudo ./install.sh --prefix /shared/eda --with-profile --with-lsf-apps
 如果不需要自动安装 `/etc/profile.d` loader，可以手动部署。**手工部署仅适用于首次部署；升级必须使用 `install.sh`**（它按所有权边界整体替换包属目录）。如果目标已有 `etc/`，不要直接覆盖，至少先备份 `etc/eda.conf` 与 `etc/apps.d/`；`site/modulefiles` 骨架仅由 `install.sh` 创建，手工部署需自行创建：
 
 ```sh
+mkdir -p /shared/eda
 cp -a bin lib modulefiles doc /shared/eda/
 cp -a etc /shared/eda/    # 目标已有 etc/ 时不要执行：先备份 eda.conf 与 apps.d/
 mkdir -p /shared/eda/site/modulefiles
