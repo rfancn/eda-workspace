@@ -1635,6 +1635,13 @@ run() {
     fi
 ```
 
+4f. **--with-profile loader 支持非默认前缀（Task 10 审查发现的部署缺口）**：
+生成的 `/etc/profile.d/eda.sh` loader 在 source 之前加 `: "${EDA_ROOT:=$PREFIX}"` 与
+`export EDA_ROOT`；`eda.csh` loader 在 source 之前加
+`if ( ! $?EDA_ROOT ) setenv EDA_ROOT $PREFIX`。否则 --prefix /opt/eda 安装后
+profile.d 仍默认 /shared/eda。此项需 root，CI 不可测，列入 Task 14 Step 1 验证
+（source 生成的 loader 断言 EDA_ROOT=$PREFIX）。
+
 - [ ] **Step 5: 全量测试 + shellcheck**
 
 Run: `sh tests/run.sh && shellcheck -S error install.sh tests/run.sh`
@@ -1814,6 +1821,11 @@ eda-run --dry-run -n 16 spectre input.scs
   - **醒目警告**：站点同名文件内禁止 `module load` 同名模块（4.5.2 静默残缺环境、3.2.10 报 ERROR:161），继承只能用绝对路径 source；
   - license 变量条件设置规则（`if { ![info exists ::env(...)] }` 模板）与优先级链；
   - RHEL 系假设：profile.d/*.csh 由 setup 包的 csh.login/csh.cshrc 桥接，非 RHEL 系需自行保证 csh 初始化。
+  - 时序与边界约束（Task 10 审查要求写明）：site/env.sh|csh 在 MODULEPATH 之后、
+    PATH 之前加载——不得在其中修改 EDA_ROOT，不能调用尚未入 PATH 的 eda-* 命令；
+    profile.d 守卫只判存在不纠正顺序，管理员手工预置 MODULEPATH 时须自行保证
+    site 目录在包目录之前；EDA_CONFIG 为条件设置，site/env 可覆盖；
+    非默认 --prefix 部署由 loader 自动设置 EDA_ROOT（Task 11 4f），手工部署需自行 export。
 - 新增「升级与所有权」一节：所有权边界表（同规格 §5.1）、包属目录整体替换、
   site/etc 站点文件保留、升级前备份包属目录、回滚机制不提供。
 - 权限表补 doc/、tests/ 644。
