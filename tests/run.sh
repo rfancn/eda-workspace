@@ -1023,15 +1023,111 @@ mkdir -p "$TMP_ROOT/site-root/site"
 printf 'export SITE_TEST_VAR=site-ok\n' > "$TMP_ROOT/site-root/site/env.sh"
 site_out=$(EDA_ROOT="$TMP_ROOT/site-root" sh -c '. "$1/etc/profile.d/eda.sh"; printf "%s" "${SITE_TEST_VAR:-}"' sh "$ROOT")
 assert_eq "site-ok" "$site_out" "site: env.sh sourced when present"
-no_site_out=$(EDA_ROOT="$TMP_ROOT/empty-root" sh -c '. "$1/etc/profile.d/eda.sh" 2>/dev/null; echo rc=$?' sh "$ROOT")
-assert_contains "rc=0" "$no_site_out" "site: absent env.sh is harmless"
 
-# eda/base Tcl：EDA_ROOT 条件模式存在
-if command -v tclsh >/dev/null 2>&1; then
-    base_src=$(cat "$ROOT/modulefiles/eda/base")
-    assert_contains "info exists ::env(EDA_ROOT)" "$base_src" "eda/base: respects EDA_ROOT env"
+# 缺失 env.sh 时不得产生任何 stderr（不以 2>/dev/null 掩蔽）
+no_site_err="$TMP_ROOT/no-site.err"
+no_site_out=$(EDA_ROOT="$TMP_ROOT/empty-root" sh -c '. "$1/etc/profile.d/eda.sh"; echo rc=$?' sh "$ROOT" 2>"$no_site_err")
+assert_contains "rc=0" "$no_site_out" "site: absent env.sh is harmless"
+assert_eq "" "$(cat "$no_site_err")" "site: absent env.sh has no stderr"
+
+# csh 侧：env.csh 守卫 source + 缺失时零影响
+if command -v csh >/dev/null 2>&1; then
+    mkdir -p "$TMP_ROOT/csh-site-root/site"
+    printf 'setenv SITE_CSH_VAR site-csh-ok\n' > "$TMP_ROOT/csh-site-root/site/env.csh"
+    csh_site_out=$(csh -f <<EOF
+setenv EDA_ROOT "$TMP_ROOT/csh-site-root"
+source "$ROOT/etc/profile.d/eda.csh"
+echo "\$SITE_CSH_VAR"
+EOF
+)
+    assert_eq "site-csh-ok" "$csh_site_out" "site: env.csh sourced when present (csh)"
+
+    csh_absent_err="$TMP_ROOT/csh-absent.err"
+    csh_absent_out=$(csh -f <<EOF 2>"$csh_absent_err"
+setenv EDA_ROOT "$TMP_ROOT/empty-root"
+source "$ROOT/etc/profile.d/eda.csh"
+echo "rc=\$status"
+EOF
+)
+    assert_contains "rc=0" "$csh_absent_out" "site: absent env.csh is harmless (csh)"
+    assert_eq "" "$(cat "$csh_absent_err")" "site: absent env.csh has no stderr (csh)"
 else
-    echo "SKIP: tclsh not found (eda/base check)"
+    echo "SKIP: csh not found (site csh checks)"
+fi
+
+# 守卫路径边界：后缀诱饵不得被误判为已存在条目
+decoy_mp=/opt/shared/eda/site/modulefiles
+decoy_expected="/shared/eda/site/modulefiles:/shared/eda/modulefiles:$decoy_mp"
+sh_decoy_out=$(MODULEPATH="$decoy_mp" EDA_ROOT=/shared/eda sh -c '. "$1/etc/profile.d/eda.sh"; printf "%s" "$MODULEPATH"' sh "$ROOT")
+assert_eq "$decoy_expected" "$sh_decoy_out" "profile.d: sh site guard ignores suffix decoy"
+if command -v csh >/dev/null 2>&1; then
+    csh_decoy_out=$(csh -f <<EOF
+setenv EDA_ROOT /shared/eda
+setenv MODULEPATH "$decoy_mp"
+source "$ROOT/etc/profile.d/eda.csh"
+echo "\$MODULEPATH"
+EOF
+)
+    assert_eq "$decoy_expected" "$csh_decoy_out" "profile.d: csh site guard ignores suffix decoy"
+else
+    echo "SKIP: csh not found (decoy guard check)"
+fi
+
+# eda/base 行为级测试：stub module 命令后 source，验证前缀与覆盖语义
+if command -v tclsh >/dev/null 2>&1; then
+    base_harness="$TMP_ROOT/base_harness.tcl"
+    cat > "$base_harness" <<'EOF'
+proc module-whatis {args} {}
+proc module {args} {}
+proc prepend-path {var val} { puts "PREPEND $var=$val" }
+proc setenv {var val} {
+    puts "SETENV $var=$val"
+    set ::env($var) $val
+}
+source [lindex $argv 0]
+foreach v {EDA_ROOT EDA_CONFIG EDA_SOFTWARE_ROOT} {
+    if { [info exists ::env($v)] } {
+        puts "ENV $v=$::env($v)"
+    }
+}
+EOF
+
+    # a) 自定义前缀完整流转
+    base_custom=$(EDA_ROOT=/custom/pfx env -u EDA_CONFIG -u EDA_SOFTWARE_ROOT tclsh "$base_harness" "$ROOT/modulefiles/eda/base")
+    assert_contains "PREPEND PATH=/custom/pfx/bin" "$base_custom" "eda/base: custom prefix PATH"
+    assert_contains "ENV EDA_ROOT=/custom/pfx" "$base_custom" "eda/base: custom prefix EDA_ROOT"
+    assert_contains "ENV EDA_CONFIG=/custom/pfx/etc/eda.conf" "$base_custom" "eda/base: custom prefix EDA_CONFIG"
+    assert_contains "ENV EDA_SOFTWARE_ROOT=/custom/pfx/software" "$base_custom" "eda/base: custom prefix software root"
+
+    # b) 未设置 EDA_ROOT → /shared/eda
+    base_default=$(env -u EDA_ROOT -u EDA_CONFIG -u EDA_SOFTWARE_ROOT tclsh "$base_harness" "$ROOT/modulefiles/eda/base")
+    assert_contains "PREPEND PATH=/shared/eda/bin" "$base_default" "eda/base: default prefix PATH"
+    assert_contains "ENV EDA_ROOT=/shared/eda" "$base_default" "eda/base: default prefix EDA_ROOT"
+    assert_contains "ENV EDA_CONFIG=/shared/eda/etc/eda.conf" "$base_default" "eda/base: default prefix EDA_CONFIG"
+    assert_contains "ENV EDA_SOFTWARE_ROOT=/shared/eda/software" "$base_default" "eda/base: default prefix software root"
+
+    # c) 预置 EDA_SOFTWARE_ROOT 不被覆盖
+    base_presw=$(EDA_ROOT=/custom/pfx EDA_SOFTWARE_ROOT=/opt/sw env -u EDA_CONFIG tclsh "$base_harness" "$ROOT/modulefiles/eda/base")
+    assert_contains "ENV EDA_SOFTWARE_ROOT=/opt/sw" "$base_presw" "eda/base: preset software root preserved"
+    case "$base_presw" in
+        *"SETENV EDA_SOFTWARE_ROOT"*) fail "eda/base: preset software root not overwritten" ;;
+        *) pass "eda/base: preset software root not overwritten" ;;
+    esac
+
+    # EDA_ROOT 为空串 → 回退默认前缀
+    base_empty=$(EDA_ROOT= env -u EDA_CONFIG -u EDA_SOFTWARE_ROOT tclsh "$base_harness" "$ROOT/modulefiles/eda/base")
+    assert_contains "PREPEND PATH=/shared/eda/bin" "$base_empty" "eda/base: empty EDA_ROOT falls back to PATH"
+    assert_contains "ENV EDA_ROOT=/shared/eda" "$base_empty" "eda/base: empty EDA_ROOT falls back to root"
+
+    # 预置 EDA_CONFIG 不被覆盖
+    base_prescfg=$(EDA_ROOT=/custom/pfx EDA_CONFIG=/custom/cfg.conf env -u EDA_SOFTWARE_ROOT tclsh "$base_harness" "$ROOT/modulefiles/eda/base")
+    assert_contains "ENV EDA_CONFIG=/custom/cfg.conf" "$base_prescfg" "eda/base: preset EDA_CONFIG preserved"
+    case "$base_prescfg" in
+        *"SETENV EDA_CONFIG"*) fail "eda/base: preset EDA_CONFIG not overwritten" ;;
+        *) pass "eda/base: preset EDA_CONFIG not overwritten" ;;
+    esac
+else
+    echo "SKIP: tclsh not found (eda/base checks)"
 fi
 
 echo

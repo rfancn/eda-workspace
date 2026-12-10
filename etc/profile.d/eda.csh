@@ -15,7 +15,7 @@ endif
 if ( ! $?MODULEPATH ) then
     setenv MODULEPATH ""
 endif
-if ( "$MODULEPATH" !~ *"$EDA_ROOT/modulefiles"* ) then
+if ( ":"$MODULEPATH":" !~ *":$EDA_ROOT/modulefiles:"* ) then
     if ( "$MODULEPATH" == "" ) then
         setenv MODULEPATH "$EDA_ROOT/modulefiles"
     else
@@ -24,7 +24,7 @@ if ( "$MODULEPATH" !~ *"$EDA_ROOT/modulefiles"* ) then
 endif
 
 # 站点定制 modulefiles（前置，同名遮蔽包定义）
-if ( "$MODULEPATH" !~ *"$EDA_ROOT/site/modulefiles"* ) then
+if ( ":"$MODULEPATH":" !~ *":$EDA_ROOT/site/modulefiles:"* ) then
     setenv MODULEPATH "$EDA_ROOT/site/modulefiles:$MODULEPATH"
 endif
 

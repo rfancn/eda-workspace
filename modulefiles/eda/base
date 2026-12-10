@@ -9,7 +9,8 @@ module-whatis "EDA Base Environment"
 # LSF 环境由站点的登录环境初始化，本模块不加载 LSF。
 
 # 安装根目录：尊重 profile.d 已设置的 EDA_ROOT（支持 install.sh --prefix）
-if { [info exists ::env(EDA_ROOT)] } {
+# 空串视为未设置，回退默认根目录
+if { [info exists ::env(EDA_ROOT)] && $::env(EDA_ROOT) ne "" } {
     set eda_root $::env(EDA_ROOT)
 } else {
     set eda_root /shared/eda
@@ -17,7 +18,11 @@ if { [info exists ::env(EDA_ROOT)] } {
 
 prepend-path PATH $eda_root/bin
 setenv EDA_ROOT $eda_root
-setenv EDA_CONFIG $eda_root/etc/eda.conf
+
+# 配置文件路径：已被用户/站点覆盖时保留（与配置优先级链一致）
+if { ![info exists ::env(EDA_CONFIG)] } {
+    setenv EDA_CONFIG $eda_root/etc/eda.conf
+}
 
 if { ![info exists ::env(EDA_SOFTWARE_ROOT)] } {
     set eda_sw_default $eda_root/software
