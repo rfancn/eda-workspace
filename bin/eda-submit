@@ -1,5 +1,7 @@
 #!/bin/sh
 
+# 提交自定义作业脚本；用户透传的 bsub 选项优先于 wrapper 注入项
+
 # 读取 EDA 公共函数（安装不完整时立即报错）
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
 if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
@@ -15,20 +17,8 @@ fi
 . "$EDA_ROOT/lib/eda/config.sh"
 
 APP=${EDA_LSF_APP:-generic}
-
-case "$APP" in
-    ''|*[!A-Za-z0-9._-]*)
-        echo "ERROR: Invalid application profile: $APP" >&2
-        exit 2
-        ;;
-esac
-
-# GUI 应用不应通过批处理提交
-if [ "${EDA_JOB_TYPE:-}" = "gui" ]; then
-    echo "ERROR: ${EDA_APP:-This application} is a GUI application (EDA_JOB_TYPE=gui)." >&2
-    echo "Use an ETX session instead, or set EDA_JOB_TYPE=batch to override." >&2
-    exit 1
-fi
+eda_validate_profile "$APP"
+eda_guard_gui
 
 if [ $# -lt 1 ]; then
     echo "Usage: eda-submit JOB_SCRIPT [bsub options...]"
@@ -39,8 +29,7 @@ SCRIPT=$1
 shift
 
 if [ ! -f "$SCRIPT" ]; then
-    echo "ERROR: Script not found: $SCRIPT"
-    exit 1
+    eda_die "Script not found: $SCRIPT"
 fi
 
 eda_require_lsf bsub
@@ -54,20 +43,31 @@ case "$JOB_NAME" in
         ;;
 esac
 
-if [ ! -d "$LOG_DIR" ]; then
-    mkdir -p "$LOG_DIR" || exit 1
-fi
+eda_prepare_logdir "$LOG_DIR"
 
-if [ ! -w "$LOG_DIR" ]; then
-    echo "ERROR: Log directory is not writable: $LOG_DIR" >&2
-    exit 1
-fi
+# 用户透传选项优先：扫描已注入选项，冲突则不注入对应默认项
+INJECT_APP=1 INJECT_CWD=1 INJECT_J=1 INJECT_O=1 INJECT_E=1
+for _a in "$@"; do
+    case "$_a" in
+        -app) INJECT_APP=0 ;;
+        -cwd) INJECT_CWD=0 ;;
+        -J)   INJECT_J=0 ;;
+        -o)   INJECT_O=0 ;;
+        -e)   INJECT_E=0 ;;
+    esac
+done
+unset _a
 
-exec bsub \
-    -app "$APP" \
-    -cwd "$PWD" \
-    -J "$JOB_NAME" \
-    -o "$LOG_DIR/$JOB_NAME.%J.out" \
-    -e "$LOG_DIR/$JOB_NAME.%J.err" \
-    "$@" \
-    < "$SCRIPT"
+# 组装：注入项在前，用户透传参数原样追加在后
+BSUB_ARGS=""
+[ "$INJECT_APP" -eq 1 ] && BSUB_ARGS="$BSUB_ARGS -app $(eda_quote "$APP")"
+[ "$INJECT_CWD" -eq 1 ] && BSUB_ARGS="$BSUB_ARGS -cwd $(eda_quote "$PWD")"
+[ "$INJECT_J" -eq 1 ] && BSUB_ARGS="$BSUB_ARGS -J $(eda_quote "$JOB_NAME")"
+[ "$INJECT_O" -eq 1 ] && BSUB_ARGS="$BSUB_ARGS -o $(eda_quote "$LOG_DIR/$JOB_NAME.%J.out")"
+[ "$INJECT_E" -eq 1 ] && BSUB_ARGS="$BSUB_ARGS -e $(eda_quote "$LOG_DIR/$JOB_NAME.%J.err")"
+
+# 用 eval 安全还原注入项 argv（内容全部经 eda_quote），再追加用户参数
+eval "set -- $BSUB_ARGS \"\$@\""
+
+eda_run_bsub "$LOG_DIR" "$APP" "-" "-" "$SCRIPT $*" bsub "$@" < "$SCRIPT"
+exit $?

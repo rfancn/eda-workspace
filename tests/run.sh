@@ -488,6 +488,12 @@ assert_contains "eda-jobtop 777" "$fb_out" "feedback: jobtop hint"
 assert_contains "eda-cancel 777" "$fb_out" "feedback: cancel hint"
 assert_contains "|spectre|8|" "$(cat "$TMP_ROOT/fb-logs/.eda-submit.log")" "audit: fields recorded"
 assert_contains "777" "$(cat "$TMP_ROOT/fb-logs/.eda-submit.log")" "audit: jobid recorded"
+# 审计格式：8 个字段，应用/CPU/队列/jobid 位置固定（清洗后仍须成立）
+if awk -F'|' 'NF==8 && $4=="spectre" && $5=="8" && $6=="default" && $7=="777" { found=1 } END { exit !found }' "$TMP_ROOT/fb-logs/.eda-submit.log"; then
+    pass "audit: NF==8 and field order"
+else
+    fail "audit: NF==8 and field order"
+fi
 
 # bsub 失败：退出码透传、无引导
 cat > "$FAKEBIN/bsub" <<'EOF'
@@ -531,6 +537,176 @@ case "$ro_out" in
     *"Is a directory"*|*"No such file"*) fail "audit: silent on unwritable target" ;;
     *) pass "audit: silent on unwritable target" ;;
 esac
+
+# 18. eda-submit 用户透传选项优先 / 公共函数复用 / 提交反馈
+# 统计输出中某个 bsub 选项出现的次数（grep -oF 按字面量）
+submit_count() {
+    printf '%s\n' "$1" | grep -oF -- "$2" | wc -l | tr -d ' '
+}
+
+cat > "$FAKEBIN/bsub" <<'EOF'
+#!/bin/sh
+echo "FAKE_BSUB: $*"
+echo "Job <999> is submitted to queue <normal>."
+EOF
+chmod +x "$FAKEBIN/bsub"
+cat > "$TMP_ROOT/job2.sh" <<'EOF'
+#!/bin/sh
+echo hi
+EOF
+
+sub2_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR="$TMP_ROOT/sub2-logs" "$ROOT/bin/eda-submit" "$TMP_ROOT/job2.sh" -o "$TMP_ROOT/custom.out" -J myjob 2>&1)
+# 用户 -o/-J 生效：统计出现次数（注入项应被跳过）
+assert_eq "1" "$(submit_count "$sub2_out" "-o ")" "submit: user -o wins (no duplicate)"
+assert_eq "1" "$(submit_count "$sub2_out" "-J ")" "submit: user -J wins (no duplicate)"
+assert_contains "$TMP_ROOT/custom.out" "$sub2_out" "submit: user -o value used"
+assert_contains "myjob" "$sub2_out" "submit: user -J value used"
+assert_contains "eda-log -f 999" "$sub2_out" "submit: feedback hints"
+
+# 用户 -app / -cwd / -e 同样优先
+app_sub_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR="$TMP_ROOT/sub2-logs" "$ROOT/bin/eda-submit" "$TMP_ROOT/job2.sh" -app customapp 2>&1)
+assert_eq "1" "$(submit_count "$app_sub_out" "-app ")" "submit: user -app wins (no duplicate)"
+assert_contains "-app customapp" "$app_sub_out" "submit: user -app value used"
+case "$app_sub_out" in
+    *"-app spectre"*) fail "submit: default app skipped on conflict" ;;
+    *) pass "submit: default app skipped on conflict" ;;
+esac
+
+cwd_sub_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR="$TMP_ROOT/sub2-logs" "$ROOT/bin/eda-submit" "$TMP_ROOT/job2.sh" -cwd "$TMP_ROOT/cwd-custom" 2>&1)
+assert_eq "1" "$(submit_count "$cwd_sub_out" "-cwd ")" "submit: user -cwd wins (no duplicate)"
+assert_contains "-cwd $TMP_ROOT/cwd-custom" "$cwd_sub_out" "submit: user -cwd value used"
+
+err_sub_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR="$TMP_ROOT/sub2-logs" "$ROOT/bin/eda-submit" "$TMP_ROOT/job2.sh" -e "$TMP_ROOT/custom.err" 2>&1)
+assert_eq "1" "$(submit_count "$err_sub_out" "-e ")" "submit: user -e wins (no duplicate)"
+assert_contains "-e $TMP_ROOT/custom.err" "$err_sub_out" "submit: user -e value used"
+
+# 无冲突时五个默认项照常注入
+all_sub_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR="$TMP_ROOT/sub2-logs" "$ROOT/bin/eda-submit" "$TMP_ROOT/job2.sh" 2>&1)
+assert_eq "1" "$(submit_count "$all_sub_out" "-app ")" "submit: default app injected"
+assert_eq "1" "$(submit_count "$all_sub_out" "-cwd ")" "submit: default cwd injected"
+assert_eq "1" "$(submit_count "$all_sub_out" "-J ")" "submit: default job name injected"
+assert_eq "1" "$(submit_count "$all_sub_out" "-o ")" "submit: default out log injected"
+assert_eq "1" "$(submit_count "$all_sub_out" "-e ")" "submit: default err log injected"
+
+# 作业脚本内容经 stdin 传给 bsub
+mkdir -p "$TMP_ROOT/stdin-bin"
+cat > "$TMP_ROOT/stdin-bin/bsub" <<'EOF'
+#!/bin/sh
+echo "STDIN_BEGIN"
+cat
+echo "STDIN_END"
+echo "Job <4444> is submitted to queue <normal>."
+EOF
+chmod +x "$TMP_ROOT/stdin-bin/bsub"
+stdin_sub_out=$(PATH="$TMP_ROOT/stdin-bin:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR="$TMP_ROOT/sub2-logs" "$ROOT/bin/eda-submit" "$TMP_ROOT/job2.sh" 2>&1)
+assert_contains "STDIN_BEGIN" "$stdin_sub_out" "submit: bsub reads stdin"
+assert_contains "echo hi" "$stdin_sub_out" "submit: script content reaches bsub"
+assert_contains "STDIN_END" "$stdin_sub_out" "submit: stdin closed after script"
+
+# GUI 应用禁止批处理提交
+gui_sub_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/eda-submit" "$TMP_ROOT/job2.sh" 2>&1)
+gui_sub_rc=$?
+assert_eq "1" "$gui_sub_rc" "submit: GUI guard exit code"
+assert_contains "GUI application" "$gui_sub_out" "submit: GUI guard message"
+
+# 脚本不存在
+miss_sub_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-submit" "$TMP_ROOT/no-such-job.sh" 2>&1)
+miss_sub_rc=$?
+assert_eq "1" "$miss_sub_rc" "submit: missing script exit code"
+assert_contains "Script not found" "$miss_sub_out" "submit: missing script message"
+
+# 恶意参数 argv 保真：空格/引号/反斜杠/$ 必须原样到达 bsub
+mkdir -p "$TMP_ROOT/argv-bin"
+cat > "$TMP_ROOT/argv-bin/bsub" <<'EOF'
+#!/bin/sh
+for a in "$@"; do printf '[%s]\n' "$a"; done
+echo "Job <4242> is submitted to queue <normal>."
+EOF
+chmod +x "$TMP_ROOT/argv-bin/bsub"
+argv_sub_out=$(PATH="$TMP_ROOT/argv-bin:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR="$TMP_ROOT/sub2-logs" "$ROOT/bin/eda-submit" "$TMP_ROOT/job2.sh" "a b" "it's" 'd"q' 'a\cb' '$HOME' 2>&1)
+argv_sub_rc=$?
+assert_eq "0" "$argv_sub_rc" "submit: nasty args exit"
+assert_contains "[a b]" "$argv_sub_out" "submit: nasty arg space"
+assert_contains "[it's]" "$argv_sub_out" "submit: nasty arg single quote"
+assert_contains '[d"q]' "$argv_sub_out" "submit: nasty arg double quote"
+assert_contains '[a\cb]' "$argv_sub_out" "submit: nasty arg backslash"
+assert_contains '[$HOME]' "$argv_sub_out" "submit: nasty arg dollar literal"
+
+# 用户选项值含空格/单引号时，注入跳过与 argv 保真同时成立
+optval_sub_out=$(PATH="$TMP_ROOT/argv-bin:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre EDA_LOG_DIR="$TMP_ROOT/sub2-logs" "$ROOT/bin/eda-submit" "$TMP_ROOT/job2.sh" -o "$TMP_ROOT/my out's.log" -J "my job" 2>&1)
+assert_eq "1" "$(submit_count "$optval_sub_out" "[-o]")" "submit: spaced -o suppresses default"
+assert_eq "1" "$(submit_count "$optval_sub_out" "[-J]")" "submit: spaced -J suppresses default"
+assert_contains "[$TMP_ROOT/my out's.log]" "$optval_sub_out" "submit: user -o value with space/quote intact"
+assert_contains "[my job]" "$optval_sub_out" "submit: user -J value with space intact"
+
+# eda_run_bsub 参数守卫：不足 6 个参数返回 2，且不得杀死调用方 shell
+guard_out=$(EDA_ROOT="$ROOT" sh -c '
+    . "$EDA_ROOT/lib/eda/common.sh"
+    eda_run_bsub onlyone
+    printf "RC=%s" "$?"
+' 2>&1)
+assert_contains "insufficient arguments" "$guard_out" "eda_run_bsub: guard message"
+assert_contains "RC=2" "$guard_out" "eda_run_bsub: guard returns 2 without killing caller"
+
+# eda_run_bsub：rc=0 但无 Job 行 → 审计 jobid=unknown、不引导
+mkdir -p "$TMP_ROOT/func-bin" "$TMP_ROOT/nojob-logs"
+cat > "$TMP_ROOT/func-bin/bsub" <<'EOF'
+#!/bin/sh
+echo "submitted but no job line"
+EOF
+chmod +x "$TMP_ROOT/func-bin/bsub"
+nojob_out=$(EDA_ROOT="$ROOT" PATH="$TMP_ROOT/func-bin:$PATH" sh -c '
+    . "$EDA_ROOT/lib/eda/common.sh"
+    eda_run_bsub "$1" spectre 8 default "echo hi" bsub
+' sh "$TMP_ROOT/nojob-logs" 2>&1)
+nojob_rc=$?
+assert_eq "0" "$nojob_rc" "eda_run_bsub: rc passthrough without Job line"
+case "$nojob_out" in
+    *"Next steps"*) fail "eda_run_bsub: no hints without Job line" ;;
+    *) pass "eda_run_bsub: no hints without Job line" ;;
+esac
+if [ -f "$TMP_ROOT/nojob-logs/.eda-submit.log" ] &&
+   awk -F'|' 'NF==8 && $7=="unknown" { found=1 } END { exit !found }' "$TMP_ROOT/nojob-logs/.eda-submit.log"; then
+    pass "eda_run_bsub: audit jobid unknown without Job line"
+else
+    fail "eda_run_bsub: audit jobid unknown without Job line"
+fi
+
+# eda_run_bsub：Job 行前后有噪声行 → 正确提取、引导一次
+cat > "$TMP_ROOT/func-bin/bsub" <<'EOF'
+#!/bin/sh
+echo "noise before"
+echo "Job <321> is submitted to queue <normal>."
+echo "noise after"
+EOF
+chmod +x "$TMP_ROOT/func-bin/bsub"
+noise_out=$(EDA_ROOT="$ROOT" PATH="$TMP_ROOT/func-bin:$PATH" sh -c '
+    . "$EDA_ROOT/lib/eda/common.sh"
+    eda_run_bsub "$1" spectre 8 default "echo hi" bsub
+' sh "$TMP_ROOT/noise-logs" 2>&1)
+assert_contains "noise before" "$noise_out" "eda_run_bsub: noisy output preserved"
+assert_contains "eda-log -f 321" "$noise_out" "eda_run_bsub: jobid extracted amid noise"
+assert_eq "1" "$(printf '%s\n' "$noise_out" | grep -c "Next steps:")" "eda_run_bsub: hints printed once"
+assert_eq "1" "$(submit_count "$noise_out" "eda-log -f 321")" "eda_run_bsub: single jobid hint"
+
+# 审计字段清洗：命令展示中的换行不得破坏 8 字段格式
+cat > "$TMP_ROOT/func-bin/bsub" <<'EOF'
+#!/bin/sh
+echo "Job <654> is submitted to queue <normal>."
+EOF
+chmod +x "$TMP_ROOT/func-bin/bsub"
+mkdir -p "$TMP_ROOT/sanitize-logs"
+san_out=$(EDA_ROOT="$ROOT" PATH="$TMP_ROOT/func-bin:$PATH" sh -c '
+    . "$EDA_ROOT/lib/eda/common.sh"
+    eda_run_bsub "$1" spectre 8 default "echo a
+b" bsub
+' sh "$TMP_ROOT/sanitize-logs" 2>&1)
+assert_contains "eda-log -f 654" "$san_out" "eda_run_bsub: sanitize still extracts jobid"
+if awk -F'|' 'NF==8 && $7=="654" && $8=="echo a b" { found=1 } END { exit !found }' "$TMP_ROOT/sanitize-logs/.eda-submit.log"; then
+    pass "eda_run_bsub: audit newline sanitized"
+else
+    fail "eda_run_bsub: audit newline sanitized"
+fi
 
 echo
 echo "Passed: $passed"
