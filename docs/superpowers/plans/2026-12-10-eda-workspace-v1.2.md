@@ -1642,6 +1642,21 @@ run() {
 profile.d 仍默认 /shared/eda。此项需 root，CI 不可测，列入 Task 14 Step 1 验证
 （source 生成的 loader 断言 EDA_ROOT=$PREFIX）。
 
+- [ ] **Step 4g: 质量审查修正（Critical，必做）**
+
+1. **PREFIX 规范化（rm -rf 安全前提）**：参数解析后要求绝对路径（`/*` 否则 exit 2）；
+   `sed 's|//*|/|g'` 折叠重复斜杠；去单个尾斜杠；拒绝 `/` 与任何 `.`/`..` 分量
+   （`/|*/.|*/..|*/./*|*/../*` → exit 2）；`rm -rf -- "$PREFIX/$dir"`。
+2. **SCRIPT_DIR 比较规范化**：两侧 `cd && pwd -P` 规范形比较（PREFIX 存在时），
+   杜绝 `--prefix "$PWD/."` 误入复制分支删除仓库自身 bin。
+3. **loader 写入失败检测**：两处 `cat > /etc/profile.d/...` heredoc 与 chmod 加
+   `|| { echo "ERROR: ..." >&2; exit 1; }`（dry-run 分支不变）。
+4. **chmod 守卫**：doc/tests 循环 `[ -e ]` 改 `[ -f ]`。
+5. **tests 源缺失时清理目标残留**：continue 前对已存在的 `$PREFIX/tests` 执行
+   `run rm -rf --`（仍在五目录边界内）。
+6. **拒绝用例**：`--prefix //`、`/./`、`/tmp/..`、相对路径、`-rf`、`"$PWD/."` 均 rc 2；
+   规范形相等时就地安装仍走跳过分支且仓库 bin 完好。
+
 - [ ] **Step 5: 全量测试 + shellcheck**
 
 Run: `sh tests/run.sh && shellcheck -S error install.sh tests/run.sh`
@@ -1828,6 +1843,7 @@ eda-run --dry-run -n 16 spectre input.scs
     非默认 --prefix 部署由 loader 自动设置 EDA_ROOT（Task 11 4f），手工部署需自行 export。
 - 新增「升级与所有权」一节：所有权边界表（同规格 §5.1）、包属目录整体替换、
   site/etc 站点文件保留、升级前备份包属目录、回滚机制不提供。
+  注明：etc/lsf 上游改名/删除 profile 文件时目标端旧文件需手工清理（etc 绝不 rm 的折中）。
 - 权限表补 doc/、tests/ 644。
 - 配置层约束说明（Task 1 审查建议）：apps.d 配置必须自包含，不得引用仅由
   eda.conf 定义的变量（apps.d 先求值）；两层都必须用 `${VAR:-default}` 写法，
