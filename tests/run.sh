@@ -777,6 +777,12 @@ for opt in -n -q --app; do
 done
 assert_contains "requires a non-empty value" "$int_empty_out" "interactive: empty value message"
 
+# -- 后空命令 → 与 eda-run 一致 rc 2
+int_emptycmd_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- "" 2>&1)
+int_emptycmd_rc=$?
+assert_eq "2" "$int_emptycmd_rc" "interactive: empty command exit"
+assert_contains "Usage:" "$int_emptycmd_out" "interactive: empty command usage"
+
 # 命令不存在 → rc 1
 int_miss_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- definitely_missing_cmd 2>&1)
 int_miss_rc=$?
@@ -816,15 +822,16 @@ i=0
 for a in "$@"; do i=$((i+1)); printf 'INT_ARG%s=<%s>\n' "$i" "$a"; done
 EOF
 chmod +x "$TMP_ROOT/int-bin/bsub"
-int_argv_out=$(PATH="$TMP_ROOT/int-bin:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- /bin/echo "a b" "it's" 'd"q' 'a\cb' '$HOME' 2>&1)
+int_argv_out=$(PATH="$TMP_ROOT/int-bin:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- /bin/echo "" "a b" "it's" 'd"q' 'a\cb' '$HOME' 2>&1)
 assert_eq "0" "$?" "interactive: nasty args exit"
-assert_contains "INT_ARGC=6" "$int_argv_out" "interactive: nasty args argc"
+assert_contains "INT_ARGC=7" "$int_argv_out" "interactive: nasty args argc"
 assert_contains "INT_ARG1=</bin/echo>" "$int_argv_out" "interactive: nasty args cmd"
-assert_contains "INT_ARG2=<a b>" "$int_argv_out" "interactive: nasty args space"
-assert_contains "INT_ARG3=<it's>" "$int_argv_out" "interactive: nasty args single quote"
-assert_contains 'INT_ARG4=<d"q>' "$int_argv_out" "interactive: nasty args double quote"
-assert_contains 'INT_ARG5=<a\cb>' "$int_argv_out" "interactive: nasty args backslash"
-assert_contains 'INT_ARG6=<$HOME>' "$int_argv_out" "interactive: nasty args dollar literal"
+assert_contains "INT_ARG2=<>" "$int_argv_out" "interactive: nasty args empty at position 2"
+assert_contains "INT_ARG3=<a b>" "$int_argv_out" "interactive: nasty args space"
+assert_contains "INT_ARG4=<it's>" "$int_argv_out" "interactive: nasty args single quote"
+assert_contains 'INT_ARG5=<d"q>' "$int_argv_out" "interactive: nasty args double quote"
+assert_contains 'INT_ARG6=<a\cb>' "$int_argv_out" "interactive: nasty args backslash"
+assert_contains 'INT_ARG7=<$HOME>' "$int_argv_out" "interactive: nasty args dollar literal"
 
 # eda_run_bsub 审计 app 字段清洗：竖线/换行不得破坏 8 字段格式
 mkdir -p "$TMP_ROOT/appsan-logs"
