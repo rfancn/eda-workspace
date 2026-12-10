@@ -30,9 +30,9 @@ Job Management:
   eda-history
 
 Job Resources:
-  eda-jobtop
-  eda-jobtop -f
-  eda-jobtop JOBID
+  eda-top
+  eda-top -f
+  eda-top JOBID
 
 Cluster:
   eda-queue

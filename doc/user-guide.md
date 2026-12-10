@@ -49,7 +49,7 @@ eda-info
 | --- | --- |
 | `eda-resources` | 查看 CPU、内存等资源策略 |
 | `eda-apps` | 查看可用 EDA 软件 |
-| `eda-jobtop` | 实时查看作业资源使用情况 |
+| `eda-top` | 实时查看作业资源使用情况 |
 | `eda-submit` | 提交自定义作业脚本 |
 
 ## 3. 提交批处理作业
@@ -109,7 +109,7 @@ eda-run --dry-run spectre input.scs
 - 默认 CPU、LSF Profile、日志目录等来自 `etc/eda.conf` 和 `etc/apps.d`，修改后对下一次命令生效，不需要重新 `module load`。
 - 策略按提交的命令名解析（`etc/apps.d/*.conf` 中的 `EDA_APP_COMMANDS`），例如 `spectre`、`vcs`、`simv`、`verdi`、`virtuoso`。解析不到时回退到当前 module 的 `EDA_APP`，再回退到 `generic`。对 `eda-run` 和 `eda-interactive --` 命令模式，不同 module 混载不会再误拦或错用策略。
 - 提交前会预检（`bapp` 可用时）：命令不在 `PATH` 中，或 LSF Application Profile 未定义时，当场报错并给出 `module load` / 管理员部署提示，不会把错误留到计算节点。`--dry-run` 仅跳过 profile 预检（无需 `bapp`）；命令仍须在本机 `PATH` 中且 `bsub` 可用（无 `bsub` 时返回 1）。
-- 提交成功且从 bsub 输出中提取到 jobid 时，回显 `Next steps`（`eda-log -f` / `eda-jobtop` / `eda-cancel`），退出码透传。LSF 的 `-o`/`-e` 日志在作业结束后才拷回共享目录；作业运行中请用 `eda-log -f`（底层 `bpeek`）查看实时输出。
+- 提交成功且从 bsub 输出中提取到 jobid 时，回显 `Next steps`（`eda-log -f` / `eda-top` / `eda-cancel`），退出码透传。LSF 的 `-o`/`-e` 日志在作业结束后才拷回共享目录；作业运行中请用 `eda-log -f`（底层 `bpeek`）查看实时输出。
 - `eda-run` / `eda-submit` 捕获 bsub 的 stdout 和 stderr 后统一回显到 **stdout**，`Next steps` 也在 stdout；脚本若解析 stdout 需知悉这一流语义。
 - 本期不支持作业数组；需要回归数组时请直接使用 `bsub -J "name[1-100]"`。
 - Virtuoso、Verdi 等 GUI 应用（`EDA_JOB_TYPE=gui`）不能通过 `eda-run` / `eda-submit` 提交；请使用 ETX 会话。确需批处理时，可显式设置 `EDA_JOB_TYPE=batch` 覆盖。
@@ -184,20 +184,20 @@ eda-hosts -l
 
 ### 5.1 实时查看作业资源
 
-`eda-jobtop` 使用 LSF 自带的作业资源统计，无需登录计算节点：
+`eda-top` 使用 LSF 自带的作业资源统计，无需登录计算节点：
 
 ```sh
 # 查看当前用户所有未完成作业
-eda-jobtop
+eda-top
 
 # 只查看指定作业
-eda-jobtop 12345
+eda-top 12345
 
 # 每 2 秒刷新，类似 top
-eda-jobtop -f
+eda-top -f
 
 # 每 5 秒采样，共刷新 3 次
-eda-jobtop -i 5 -n 3
+eda-top -i 5 -n 3
 ```
 
 输出示例：
@@ -220,7 +220,7 @@ Total Requested MEM: 40GB
 
 - `CPU_USED` 是两次采样之间 `cpu_used` 的增量除以实际经过时间得到的百分比。`785%` 表示约使用了 7.85 个 CPU 核心。
   注意：`cpu_used` 由 LSF 按资源上报周期更新（基础版 LSF 10.1.0.0 约 30 秒，已在真实集群验证），
-  采样间隔小于上报周期时会显示 `0%` 或 `-`；观察基础版集群建议 `eda-jobtop -f -i 30`。
+  采样间隔小于上报周期时会显示 `0%` 或 `-`；观察基础版集群建议 `eda-top -f -i 30`。
 - `CPU_REQ` 取自作业请求的 slot 数量；基础版 LSF 10.1.0.0 自动回退 LEGACY 格式时取已分配槽位（`nalloc_slot`）。
 - `MEM_REQ` 取自 LSF 的 `memlimit` 或 `rusage[mem=...]`。其含义是每槽还是整作业，取决于集群的 `RESOURCE_RESERVE_PER_SLOT` 配置。
 - `MEM_USED` 是作业当前常驻内存使用量。

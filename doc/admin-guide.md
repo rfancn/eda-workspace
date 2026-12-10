@@ -178,7 +178,7 @@ Modulefile 只负责环境和软件路径，不设置默认策略：
 | `CADENCE_HOME` / `SYNOPSYS_HOME` | 软件 Modulefile | 软件安装目录 |
 | `EDA_APP` | 软件 Modulefile | 当前应用标识，用于选择 `etc/apps.d` 配置 |
 
-`eda/base` 只设置 EDA 环境，不加载 LSF。LSF 环境变量由站点的登录环境初始化，必须在使用 `eda-run`、`eda-jobtop` 等命令前完成。
+`eda/base` 只设置 EDA 环境，不加载 LSF。LSF 环境变量由站点的登录环境初始化，必须在使用 `eda-run`、`eda-top` 等命令前完成。
 
 ### 4.1 策略配置层
 
@@ -226,7 +226,7 @@ eda-run -n 32 spectre input.scs
 
 `EDA_APP_COMMANDS` 让策略跟随提交的命令名，而不是当前加载了哪个 module。对 `eda-run` 和 `eda-interactive --` 命令模式，不同 module 混载是合法的，不会再因 `EDA_APP` 而误拦 GUI 或错用策略；`--app` 只覆盖 profile，不改变命令解析结果。`eda-submit` 没有命令名可解析，仍使用当前 module 的 `EDA_APP` 上下文。
 
-`eda-jobtop` 的 `MEM_REQ` 是 LSF 报告的内存请求值，不是实际使用量；其每槽/整作业语义取决于 `RESOURCE_RESERVE_PER_SLOT`。
+`eda-top` 的 `MEM_REQ` 是 LSF 报告的内存请求值，不是实际使用量；其每槽/整作业语义取决于 `RESOURCE_RESERVE_PER_SLOT`。
 
 Virtuoso 和 Verdi 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由 `etc/apps.d/virtuoso.conf` 和 `etc/apps.d/verdi.conf` 提供。`eda-run` 和 `eda-submit` 会在 `EDA_JOB_TYPE=gui` 时拒绝提交，避免误把 GUI 应用送进批处理队列；确需覆盖时可设置 `EDA_JOB_TYPE=batch`。不要因为加载了 Modulefile 就把所有软件启动命令自动改成 `bsub`。
 
@@ -387,9 +387,9 @@ bapp -l spectre
 - `eda-run` / `eda-interactive` 不直接接受 `-m/--mem`；内存需求统一由 Application Profile 的 `RES_REQ` 和队列策略管理。
 - `eda-run` 在非 dry-run 提交前会检查 profile 是否已定义（`bapp` 可用时）；未定义时提示管理员按本节部署，或使用 `install.sh --with-lsf-apps`。
 
-### 5.4 eda-jobtop 的资源字段
+### 5.4 eda-top 的资源字段
 
-`eda-jobtop` 通过 `bjobs -o` 读取以下字段，不需要 SSH 到执行节点：
+`eda-top` 通过 `bjobs -o` 读取以下字段，不需要 SSH 到执行节点：
 
 ```text
 jobid job_name user stat exec_host nreq_slot cpu_used mem memlimit run_time eresreq
@@ -480,7 +480,7 @@ chmod -R g+w,o-w /shared/eda/etc/eda.conf /shared/eda/etc/apps.d /shared/eda/sit
   tar -czf logs-$(date +%Y%m%d).tar.gz logs/
   ```
 
-注意：不要在没有确认的情况下对 `/shared/workspace` 全量执行 `-delete`；不同项目可能有不同的保留要求。`eda-log` 和 `eda-jobtop` 只负责查看，不负责清理日志。
+注意：不要在没有确认的情况下对 `/shared/workspace` 全量执行 `-delete`；不同项目可能有不同的保留要求。`eda-log` 和 `eda-top` 只负责查看，不负责清理日志。
 
 ## 9. 站点定制（site/ 层）
 

@@ -4,7 +4,7 @@
 
 ## 特性
 
-- 统一命令：`eda-run`、`eda-interactive`、`eda-jobs`、`eda-log`、`eda-jobtop` 等
+- 统一命令：`eda-run`、`eda-interactive`、`eda-jobs`、`eda-log`、`eda-top` 等
 - POSIX Shell 实现，兼容 Bash、C Shell 和 ETX 会话
 - Modulefile 只负责软件环境，默认策略集中在 `etc/eda.conf` 和 `etc/apps.d`
 - 策略按提交命令名解析（`EDA_APP_COMMANDS`），`eda-run` / `eda-interactive --` 混载 module 不再误拦 GUI 或错用策略
@@ -106,8 +106,8 @@ eda-interactive -n 8
 实时查看作业资源：
 
 ```sh
-eda-jobtop
-eda-jobtop -f
+eda-top
+eda-top -f
 ```
 
 ## 命令一览
@@ -125,7 +125,7 @@ eda-jobtop -f
 | `eda-info` | 查看当前 EDA 环境 |
 | `eda-resources` | 查看默认资源策略 |
 | `eda-apps` | 查看可用 EDA 软件 |
-| `eda-jobtop` | 实时查看作业资源使用情况 |
+| `eda-top` | 实时查看作业资源使用情况 |
 | `eda-submit` | 提交自定义作业脚本 |
 | `eda-help` | 查看使用帮助 |
 

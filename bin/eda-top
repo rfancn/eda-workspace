@@ -30,7 +30,7 @@ FORMAT_LEGACY="jobid job_name user stat exec_host nalloc_slot cpu_used mem:12 me
 usage() {
     cat <<EOF
 Usage:
-  eda-jobtop [options] [JOBID]
+  eda-top [options] [JOBID]
 
 Options:
   -i, --interval SEC   Sampling interval in seconds (default: 2)
@@ -39,10 +39,10 @@ Options:
   -h, --help           Show help
 
 Examples:
-  eda-jobtop
-  eda-jobtop 12345
-  eda-jobtop -f
-  eda-jobtop -i 5 -n 3
+  eda-top
+  eda-top 12345
+  eda-top -f
+  eda-top -i 5 -n 3
 EOF
 }
 
@@ -127,8 +127,8 @@ collect_sample() {
     fi
 }
 
-PREV_FILE=$(mktemp "${TMPDIR:-/tmp}/eda-jobtop.prev.XXXXXX") || exit 1
-CURR_FILE=$(mktemp "${TMPDIR:-/tmp}/eda-jobtop.curr.XXXXXX") || exit 1
+PREV_FILE=$(mktemp "${TMPDIR:-/tmp}/eda-top.prev.XXXXXX") || exit 1
+CURR_FILE=$(mktemp "${TMPDIR:-/tmp}/eda-top.curr.XXXXXX") || exit 1
 cleanup() {
     rm -f "$PREV_FILE" "$CURR_FILE"
 }

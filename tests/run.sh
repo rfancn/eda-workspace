@@ -299,7 +299,7 @@ assert_eq "2" "$?" "validate: profile leading dash rejected"
 EDA_ROOT="$ROOT" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_validate_queue "-q"' >/dev/null 2>&1
 assert_eq "2" "$?" "validate: queue leading dash rejected"
 
-# 缺库回归保护：全部命令（eda-help 除外），含 jobtop 带非法参数场景
+# 缺库回归保护：全部命令（eda-help 除外），含 eda-top 带非法参数场景
 for _f in "$ROOT"/bin/eda-*; do
     case "$_f" in */eda-help) continue ;; esac
     _out=$(EDA_ROOT="$TMP_ROOT/broken-install" "$_f" </dev/null 2>&1)
@@ -313,8 +313,8 @@ for _f in "$ROOT"/bin/eda-*; do
         fail "missing lib: $(basename "$_f") exit code (got $_rc)"
     fi
 done
-_out=$(EDA_ROOT="$TMP_ROOT/broken-install" "$ROOT/bin/eda-jobtop" --bogus </dev/null 2>&1)
-assert_eq "1" "$?" "missing lib: jobtop reports install error before usage"
+_out=$(EDA_ROOT="$TMP_ROOT/broken-install" "$ROOT/bin/eda-top" --bogus </dev/null 2>&1)
+assert_eq "1" "$?" "missing lib: eda-top reports install error before usage"
 
 # 16. eda-run 预检 / 转义 / dry-run 命令桥
 cat > "$FAKEBIN/bapp" <<'EOF'
@@ -485,7 +485,7 @@ fb_rc=$?
 assert_eq "0" "$fb_rc" "feedback: exit code passthrough"
 assert_contains "Job <777>" "$fb_out" "feedback: bsub output preserved"
 assert_contains "eda-log -f 777" "$fb_out" "feedback: log hint"
-assert_contains "eda-jobtop 777" "$fb_out" "feedback: jobtop hint"
+assert_contains "eda-top 777" "$fb_out" "feedback: eda-top hint"
 assert_contains "eda-cancel 777" "$fb_out" "feedback: cancel hint"
 assert_contains "|spectre|8|" "$(cat "$TMP_ROOT/fb-logs/.eda-submit.log")" "audit: fields recorded"
 assert_contains "777" "$(cat "$TMP_ROOT/fb-logs/.eda-submit.log")" "audit: jobid recorded"
@@ -1495,11 +1495,11 @@ mv "$TMP_ROOT/nolsf-builtin.saved" "$SRC_NOLSF/etc/lsf/lsb.applications.eda"
 assert_eq "1" "$nolsf_rc" "lsf-apps: missing builtin profile fails"
 assert_contains "Built-in profile missing" "$nolsf_out" "lsf-apps: missing builtin profile message"
 
-# 25. eda-jobtop 兼容基础版 LSF 10.1.0.0（nalloc_slot / 宽度-only 格式回退）
+# 25. eda-top 兼容基础版 LSF 10.1.0.0（nalloc_slot / 宽度-only 格式回退）
 # 假 bjobs 模拟基础版 10.1.0.0：拒绝 nreq_slot 与 mem:12:G，接受 LEGACY 格式
-JOBTOP_BIN="$TMP_ROOT/jobtop-bin"
-mkdir -p "$JOBTOP_BIN"
-cat > "$JOBTOP_BIN/bjobs" <<'EOF'
+TOP_BIN="$TMP_ROOT/top-bin"
+mkdir -p "$TOP_BIN"
+cat > "$TOP_BIN/bjobs" <<'EOF'
 #!/bin/sh
 fmt=""
 prev=""
@@ -1530,16 +1530,16 @@ esac
 echo "bjobs: unsupported format" >&2
 exit 1
 EOF
-chmod +x "$JOBTOP_BIN/bjobs"
-jobtop_out=$(PATH="$JOBTOP_BIN:$PATH" EDA_ROOT="$ROOT" USER=testuser \
-    "$ROOT/bin/eda-jobtop" -n 1 -i 1 2>&1)
-jobtop_rc=$?
-assert_eq "0" "$jobtop_rc" "jobtop legacy: fallback succeeds"
-assert_contains "12345" "$jobtop_out" "jobtop legacy: jobid rendered"
-assert_contains "2GB" "$jobtop_out" "jobtop legacy: unit-suffixed mem parsed"
-assert_contains "512MB" "$jobtop_out" "jobtop legacy: plain mem parsed"
-assert_contains "4GB" "$jobtop_out" "jobtop legacy: memlimit parsed"
-assert_contains "Total Running Jobs: 1" "$jobtop_out" "jobtop legacy: running count"
+chmod +x "$TOP_BIN/bjobs"
+top_out=$(PATH="$TOP_BIN:$PATH" EDA_ROOT="$ROOT" USER=testuser \
+    "$ROOT/bin/eda-top" -n 1 -i 1 2>&1)
+top_rc=$?
+assert_eq "0" "$top_rc" "eda-top legacy: fallback succeeds"
+assert_contains "12345" "$top_out" "eda-top legacy: jobid rendered"
+assert_contains "2GB" "$top_out" "eda-top legacy: unit-suffixed mem parsed"
+assert_contains "512MB" "$top_out" "eda-top legacy: plain mem parsed"
+assert_contains "4GB" "$top_out" "eda-top legacy: memlimit parsed"
+assert_contains "Total Running Jobs: 1" "$top_out" "eda-top legacy: running count"
 
 echo
 echo "Passed: $passed"

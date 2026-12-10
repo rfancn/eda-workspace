@@ -8,7 +8,7 @@
 
 - 策略按提交命令名解析（`EDA_APP_COMMANDS`），修复混载 module 的 GUI 误拦与策略错位（`eda-run` / `eda-interactive` 命令模式；`eda-submit` 仍按 `EDA_APP` 上下文，见用户指南）
 - `eda-run` 提交前预检：命令存在性、LSF profile 已定义
-- 提交后回显 jobid 与下一步引导（`eda-log -f` / `eda-jobtop` / `eda-cancel`）
+- 提交后回显 jobid 与下一步引导（`eda-log -f` / `eda-top` / `eda-cancel`）
 - `--dry-run` 输出引号安全、可复制执行的完整 bsub 命令（命令桥）
 - 命令参数单引号安全转义，含空格/引号参数不再被二次拆分
 - `eda-interactive -- <cmd>` 命令模式，GUI 保护对命令生效
@@ -19,6 +19,7 @@
 
 ### Changed
 
+- `eda-jobtop` 更名为 `eda-top`
 - 配置优先级修复：apps.d 正确覆盖 eda.conf（先 apps.d 后 eda.conf）
 - `eda-submit` 用户透传 `-app/-cwd/-J/-o/-e` 优先于注入项
 - `eda-log` 本地日志命中时跳过 bjobs 查询
