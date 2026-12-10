@@ -219,7 +219,9 @@ Total Requested MEM: 40GB
 说明：
 
 - `CPU_USED` 是两次采样之间 `cpu_used` 的增量除以实际经过时间得到的百分比。`785%` 表示约使用了 7.85 个 CPU 核心。
-- `CPU_REQ` 取自作业请求的 slot 数量。
+  注意：`cpu_used` 由 LSF 按资源上报周期更新（基础版 LSF 10.1.0.0 约 30 秒，已在真实集群验证），
+  采样间隔小于上报周期时会显示 `0%` 或 `-`；观察基础版集群建议 `eda-jobtop -f -i 30`。
+- `CPU_REQ` 取自作业请求的 slot 数量；基础版 LSF 10.1.0.0 自动回退 LEGACY 格式时取已分配槽位（`nalloc_slot`）。
 - `MEM_REQ` 取自 LSF 的 `memlimit` 或 `rusage[mem=...]`。其含义是每槽还是整作业，取决于集群的 `RESOURCE_RESERVE_PER_SLOT` 配置。
 - `MEM_USED` 是作业当前常驻内存使用量。
 - 只显示当前用户的未完成作业；`PEND` 作业的 `CPU_USED` / `MEM_USED` 显示为 `-`。
