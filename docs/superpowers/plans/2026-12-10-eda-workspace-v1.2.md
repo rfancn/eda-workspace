@@ -1783,6 +1783,8 @@ eda-run --dry-run -n 16 spectre input.scs
   （`EDA_APP_COMMANDS`），混载 module 不再误拦；`eda-submit` 透传 `-app/-cwd/-J/-o/-e` 时用户值优先。
 - eda-interactive 增加命令模式用法：`eda-interactive -n 8 -- ./simv +args`。
 - 内存说明改为：`eda-resources` 显示 `bapp -l` 的实时 RES_REQ；LSF 未加载时指路。
+- eda-log 行为说明（Task 8 审查建议）：本地日志命中且非 `-f` 时不访问 LSF，
+  直接读文件快照；运行中作业的实时输出请用 `eda-log -f`（bpeek）。
 - 作业数组：本期不支持，回归数组请直接用 `bsub -J "name[1-100]"`。
 - 提交审计说明（Task 5/6 审查建议）：`logs/.eda-submit.log` 每行 8 字段
   `时间|用户|cwd|app|ncpu|queue|jobid|命令`，命令中的换行/回车清洗为空格，
