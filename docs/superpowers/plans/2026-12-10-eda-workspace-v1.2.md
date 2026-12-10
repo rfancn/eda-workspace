@@ -1787,7 +1787,7 @@ eda-run --dry-run -n 16 spectre input.scs
 - 提交审计说明（Task 5/6 审查建议）：`logs/.eda-submit.log` 每行 8 字段
   `时间|用户|cwd|app|ncpu|queue|jobid|命令`，命令中的换行/回车清洗为空格，
   命令本身含 `|` 时以「第 8 字段起余下全部」解析；仅成功提交记录。
-  cwd 中的换行/回车/竖线清洗为空格；eda-submit 的 ncpu/queue 恒为 `-` 占位
+  cwd/app 中的换行/回车/竖线清洗为空格；eda-submit 的 ncpu/queue 恒为 `-` 占位
   （脚本透传无法解析）；用户覆盖 `-app/-cwd` 时审计记录用户值；
   eda-run 命令字段为单个引号化命令串，eda-submit 为脚本路径+实际 bsub 参数。
   eda-submit 的相对日志目录在提交前解析为绝对路径（免疫用户 `-cwd` 覆盖）。
