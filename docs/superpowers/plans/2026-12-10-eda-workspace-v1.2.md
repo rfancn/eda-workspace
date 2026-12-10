@@ -1783,6 +1783,8 @@ eda-run --dry-run -n 16 spectre input.scs
   （`EDA_APP_COMMANDS`），混载 module 不再误拦；`eda-submit` 透传 `-app/-cwd/-J/-o/-e` 时用户值优先。
 - eda-interactive 增加命令模式用法：`eda-interactive -n 8 -- ./simv +args`。
 - 内存说明改为：`eda-resources` 显示 `bapp -l` 的实时 RES_REQ；LSF 未加载时指路。
+  **易漏点（Task 9 审查）**：user-guide 约 253 行的示例输出块仍写 `Default Memory : 16G`、
+  约 259 行「只是提示值」说明，必须一并更新；admin-guide 约 209 行变量表行删除。
 - eda-log 行为说明（Task 8 审查建议）：本地日志命中且非 `-f` 时不访问 LSF，
   直接读文件快照；运行中作业的实时输出请用 `eda-log -f`（bpeek）。
 - 作业数组：本期不支持，回归数组请直接用 `bsub -J "name[1-100]"`。
@@ -1902,6 +1904,10 @@ Expected: 安装成功输出；`已插入: #INCLUDE ...`；提示 badmin reconfi
 ```
 
 Expected: spectre 显示 RES_REQ；未定义 profile 输出 "No application profiles..." 类信息。
+**必查清单（Task 9 审查要求）**：
+- 前缀冲突：`bapp -l spectre` 在同时存在 spectre_highmem 时的实际输出（是否只含 spectre）；
+- RES_REQ 行形态：`:` / `=`、大小写、行尾 CR/尾随空格；
+- 未定义 profile 的确切消息与退出码。
 **若实际输出格式与 Task 4/9 的解析模式不符，按实际输出修正 eda_require_profile /
 eda-resources 的解析并补测试，重新走 Task 4/9 的测试步骤。**
 
