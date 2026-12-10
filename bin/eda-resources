@@ -17,5 +17,14 @@ fi
 echo "EDA Application : ${EDA_APP:-Not loaded}"
 echo "LSF Profile     : ${EDA_LSF_APP:-Not configured}"
 echo "Default CPU     : ${EDA_DEFAULT_NCPU:-Not configured}"
-echo "Default Memory  : ${EDA_DEFAULT_MEM:-Managed by LSF}"
 echo "Job Type        : ${EDA_JOB_TYPE:-Not configured}"
+
+# 内存真相在 LSF 运行时：bapp 可用时显示真实 RES_REQ，否则指路
+MEM_LINE="Managed by LSF profile '${EDA_LSF_APP:-<none>}' (bapp -l ${EDA_LSF_APP:-<profile>})"
+if command -v bapp >/dev/null 2>&1 && [ -n "${EDA_LSF_APP:-}" ]; then
+    _res_req=$(bapp -l "$EDA_LSF_APP" 2>/dev/null | sed -n 's/^[[:space:]]*RES_REQ[[:space:]]*[:=][[:space:]]*//p' | head -n 1)
+    if [ -n "$_res_req" ]; then
+        MEM_LINE="$_res_req (live from bapp)"
+    fi
+fi
+echo "Memory Policy   : $MEM_LINE"

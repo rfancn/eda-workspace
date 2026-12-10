@@ -26,7 +26,7 @@ echo "SOFTWARE_ROOT  : ${EDA_SOFTWARE_ROOT:-Not set}"
 echo "EDA_APP        : ${EDA_APP:-Not set}"
 echo "LSF_APP        : ${EDA_LSF_APP:-Not set}"
 echo "DEFAULT_CPU    : ${EDA_DEFAULT_NCPU:-Not set}"
-echo "DEFAULT_MEMORY : ${EDA_DEFAULT_MEM:-Not set}"
+echo "MEMORY_POLICY  : see bapp -l ${EDA_LSF_APP:-<profile>}"
 echo "JOB_TYPE       : ${EDA_JOB_TYPE:-Not set}"
 echo "LOG_DIR        : ${EDA_LOG_DIR:-logs}"
 

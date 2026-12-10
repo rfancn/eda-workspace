@@ -86,16 +86,16 @@ config_values() {
         if [ $# -gt 0 ]; then
             export "$@"
         fi
-        sh -c '. "$EDA_ROOT/lib/eda/config.sh"; printf "%s|%s|%s|%s|%s" "${EDA_LSF_APP:-}" "${EDA_DEFAULT_NCPU:-}" "${EDA_DEFAULT_MEM:-}" "${EDA_JOB_TYPE:-}" "${EDA_LOG_DIR:-}"'
+        sh -c '. "$EDA_ROOT/lib/eda/config.sh"; printf "%s|%s|%s|%s" "${EDA_LSF_APP:-}" "${EDA_DEFAULT_NCPU:-}" "${EDA_JOB_TYPE:-}" "${EDA_LOG_DIR:-}"'
     )
 }
 
-assert_eq "spectre|8|16G|batch|logs" "$(config_values spectre)" "config: spectre"
-assert_eq "vcs|8|16G|batch|logs" "$(config_values vcs)" "config: vcs"
-assert_eq "verdi|||gui|logs" "$(config_values verdi)" "config: verdi"
-assert_eq "|||gui|logs" "$(config_values virtuoso)" "config: virtuoso"
-assert_eq "spectre|32|16G|batch|logs" "$(config_values spectre EDA_DEFAULT_NCPU=32)" "config: user override"
-assert_eq "||||logs" "$(config_values '../etc/passwd')" "config: invalid app ignored"
+assert_eq "spectre|8|batch|logs" "$(config_values spectre)" "config: spectre"
+assert_eq "vcs|8|batch|logs" "$(config_values vcs)" "config: vcs"
+assert_eq "verdi||gui|logs" "$(config_values verdi)" "config: verdi"
+assert_eq "||gui|logs" "$(config_values virtuoso)" "config: virtuoso"
+assert_eq "spectre|32|batch|logs" "$(config_values spectre EDA_DEFAULT_NCPU=32)" "config: user override"
+assert_eq "|||logs" "$(config_values '../etc/passwd')" "config: invalid app ignored"
 
 # 4. eda-resources
 res_out=$(EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-resources")
@@ -941,6 +941,24 @@ rm -f "$TMP_ROOT/bpeek_called"
 # 清理本节创建的 fake 命令与导出变量，避免影响后续追加用例
 rm -f "$FAKEBIN/bjobs" "$FAKEBIN/bpeek"
 unset TMP_ROOT_MARKER
+
+# 21. 内存显示：bapp 可用读真实值，不可用指路
+cat > "$FAKEBIN/bapp" <<'EOF'
+#!/bin/sh
+if [ "$1" = "-l" ] && [ "$2" = "spectre" ]; then
+    echo "Application Name: spectre"
+    echo "RES_REQ: rusage[mem=2000]"
+    exit 0
+fi
+echo "No application profiles found."
+exit 0
+EOF
+chmod +x "$FAKEBIN/bapp"
+res_live=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-resources")
+assert_contains "rusage[mem=2000]" "$res_live" "memory: live value from bapp"
+res_off=$(EDA_ROOT="$ROOT" EDA_APP=spectre PATH=/usr/bin:/bin "$ROOT/bin/eda-resources")
+assert_contains "bapp -l spectre" "$res_off" "memory: pointer when LSF unavailable"
+case "$res_off" in *"16G"*) fail "memory: hint value removed" ;; *) pass "memory: hint value removed" ;; esac
 
 echo
 echo "Passed: $passed"
