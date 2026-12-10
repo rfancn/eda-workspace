@@ -524,11 +524,11 @@ eda_require_profile() {
     command -v bapp >/dev/null 2>&1 || return 0
     _eda_bapp_out=$(bapp -l "$1" 2>/dev/null)
     case "$_eda_bapp_out" in
-        *"No application profiles"*|*"not found"*|*"No such application"*)
+        *"No application profiles"*|*"not found"*|*"No such application"*|*"not defined"*|*"does not exist"*|*"unknown application"*)
             _eda_bapp_out=""
             ;;
     esac
-    if [ -z "$_eda_bapp_out" ] || ! printf '%s\n' "$_eda_bapp_out" | grep -qw -- "$1"; then
+    if [ -z "$_eda_bapp_out" ] || ! printf '%s\n' "$_eda_bapp_out" | grep -Fqw -- "$1"; then
         eda_error "Application profile '$1' is not defined in LSF."
         echo "Ask your LSF admin to add it (doc/admin-guide.md section 5)," >&2
         echo "or deploy with: install.sh --with-lsf-apps" >&2
@@ -720,6 +720,37 @@ exec bsub "$@" "$CMD_QUOTED"
 ```
 
 （Task 5 会把最后的 `exec bsub` 换成反馈函数。）
+
+- [ ] **Step 4b: 质量审查修正（必做，覆盖 Step 4 基础代码的对应部分）**
+
+1. dry-run 输出全部改 `printf '%s\n'`（POSIX echo 在 dash 下解释反斜杠，`\c` 会截断末行）；末行由已组装的 bsub argv 派生，消除选项表重复，`-q` 位置与真实路径一致：
+
+```sh
+if [ "$DRY_RUN" -eq 1 ]; then
+    printf '%s\n' "LSF Application : $APP"
+    printf '%s\n' "Queue           : ${QUEUE:-Profile default}"
+    printf '%s\n' "CPU             : $NCPU"
+    printf '%s\n' "Working dir     : $PWD"
+    printf '%s\n' "Log directory   : $LOG_DIR"
+    printf '\n'
+    # 完整命令行：命令为最后一个词；追加 bsub 选项须插入命令词之前
+    BSUB_LINE="bsub"
+    for _opt in "$@"; do
+        BSUB_LINE="$BSUB_LINE $(eda_quote "$_opt")"
+    done
+    unset _opt
+    printf '%s\n' "$BSUB_LINE $(eda_quote "$CMD_QUOTED")"
+    exit 0
+fi
+```
+
+2. 空选项值快速失败：`-n/-q/-J/-o/--app` 各分支在 `[ $# -ge 2 ]` 检查后加
+   `[ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }`；
+   空命令（`eda-run ""`）在预检前加 `[ -z "$1" ] && { usage; exit 2; }`。
+3. 第 16 节测试扩展：反斜杠（`a\cb`、`\n`）/`$HOME`/双引号参数的双路径 argv 保真；
+   PATH 不含 FAKEBIN 的 dry-run（真跳过 bapp）rc 0；空选项值/空命令 rc 2；
+   eda-run 级 simv→vcs 集成（EDA_APP=verdi + 假 simv → `-app vcs`）；`--` 处理；
+   点号 profile 反例（bapp 仅输出 spectre_highmem 时拒绝 spectre.highmem）。
 
 - [ ] **Step 5: 全量测试 + shellcheck**
 
@@ -1688,15 +1719,17 @@ git commit -m "feat: install.sh --with-lsf-apps 幂等接入 LSF profile #INCLUD
 ### 需要 wrapper 未覆盖的 bsub 参数时
 
 `--dry-run` 末行输出完整、引号安全、可直接复制执行的 bsub 命令。
-复制该行、追加所需参数（如 `-W 24:00`、`-R "rusage[mem=8000]"`）后直接执行，
-profile、日志命名、工作目录等约定全部保留：
+复制该行、**在最后一个词（命令）之前插入**所需 bsub 选项（如 `-W 24:00`、
+`-R "rusage[mem=8000]"`）后直接执行，profile、日志命名、工作目录等约定全部保留。
+bsub 语法为 `bsub [options] command [args...]`，在行尾追加选项会被并入命令串：
 
 ```sh
 eda-run --dry-run -n 16 spectre input.scs
-# 复制末行 bsub ... 追加参数后执行
+# 复制末行 bsub ... 在命令词之前插入选项后执行
 ```
 
 含空格/引号的命令参数会被安全转义，dry-run 显示与实际提交一致。
+末行命令部分以单个 shell 词输出（视觉上为二次转义），仅保证 sh/bash 粘贴执行。
 ````
 
 - 提交反馈说明：提交成功后回显 `Next steps`（eda-log -f / eda-jobtop / eda-cancel）；

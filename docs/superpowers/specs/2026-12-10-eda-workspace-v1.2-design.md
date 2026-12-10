@@ -11,30 +11,27 @@
 1. 降低工程师从命令行直接执行 EDA 命令迁移到 LSF 提交的心智负担；
 2. 简化运维人员维护难度，做到灵活且高效。
 
-**总定位（已确认）**：wrapper 只做便利层，强制力在 LSF（队列权限、资源上限、
-license 预留由 LSF 配置强制执行）。站点策略是「可被用户环境变量覆盖的默认值」，
-不是硬上限。高级工程师始终保留裸 `bsub` 等原生命令的使用权。
+**总定位（已确认）**：wrapper 只做便利层，强制力在 LSF（队列权限、资源上限、license 预留由 LSF 配置强制执行）。站点策略是「可被用户环境变量覆盖的默认值」，不是硬上限。高级工程师始终保留裸 `bsub` 等原生命令的使用权。
 
-设计讨论中已在两台真实虚拟机（CentOS 7.9 + Modules 3.2.10、Rocky 8.10 +
-Modules 4.5.2，LSF 10.1）完成只读验证与 `/tmp` 临时实测，关键结论见 §9。
+设计讨论中已在两台真实虚拟机（CentOS 7.9 + Modules 3.2.10、Rocky 8.10+Modules 4.5.2，LSF 10.1）完成只读验证与 `/tmp` 临时实测，关键结论见 §9。
 
 ## 2. 决策总账
 
-| 编号 | 决策 |
-| --- | --- |
-| B1 | config.sh 对调 source 顺序（先 apps.d 后 eda.conf），修复优先级与文档矛盾 |
-| A2/A3 | eda-run 保持薄，不加参数透传；`--dry-run` 升级为引号安全、可复制执行的完整 bsub 命令；真实提交路径同样做安全转义；eda-submit 用户自带 `-J/-o/-e` 优先 |
-| A1 | 提交后捕获 jobid，回显下一步引导命令；退出码透传 |
-| A4 | 提交前 `command -v` 预检硬报错；apps.d 增加 `EDA_APP_COMMANDS`，策略跟命令走；不加 module conflict |
-| A5 | shell 选择维持现状；eda-interactive 增加 `-- <cmd>` 命令模式 |
-| A6 | 作业数组本期不做，文档指路裸 bsub |
-| B2 | 删除 `EDA_DEFAULT_MEM`；eda-resources 显示 `bapp -l` 真实内存值，LSF 不可用时指路 |
-| PRECHECK | eda-run 提交前预检 application profile 是否已定义 |
-| INCLUDE | 项目内置 `etc/lsf/lsb.applications.eda`；`install.sh --with-lsf-apps` 幂等插入 `#INCLUDE` |
-| B3 | eda/base 前缀 bug 修复；所有权边界 + 包属目录整体替换；`site/` 站点定制层；回滚机制不做；license 变量条件设置规则 |
-| B4 | license 能力（eda-license、提交侧 license 预留）整体移入后续迭代 |
-| B5 | 最小提交审计：`logs/.eda-submit.log` 追加一行，best-effort |
-| REVIEW | code-review 发现的 10 项问题全部并入本期修复（§8） |
+| 编号     | 决策                                                                                                                                                  |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| B1       | config.sh 对调 source 顺序（先 apps.d 后 eda.conf），修复优先级与文档矛盾                                                                             |
+| A2/A3    | eda-run 保持薄，不加参数透传；`--dry-run` 升级为引号安全、可复制执行的完整 bsub 命令；真实提交路径同样做安全转义；eda-submit 用户自带 `-J/-o/-e` 优先 |
+| A1       | 提交后捕获 jobid，回显下一步引导命令；退出码透传                                                                                                      |
+| A4       | 提交前 `command -v` 预检硬报错；apps.d 增加 `EDA_APP_COMMANDS`，策略跟命令走；不加 module conflict                                                    |
+| A5       | shell 选择维持现状；eda-interactive 增加 `-- <cmd>` 命令模式                                                                                          |
+| A6       | 作业数组本期不做，文档指路裸 bsub                                                                                                                     |
+| B2       | 删除 `EDA_DEFAULT_MEM`；eda-resources 显示 `bapp -l` 真实内存值，LSF 不可用时指路                                                                     |
+| PRECHECK | eda-run 提交前预检 application profile 是否已定义                                                                                                     |
+| INCLUDE  | 项目内置 `etc/lsf/lsb.applications.eda`；`install.sh --with-lsf-apps` 幂等插入 `#INCLUDE`                                                             |
+| B3       | eda/base 前缀 bug 修复；所有权边界 + 包属目录整体替换；`site/` 站点定制层；回滚机制不做；license 变量条件设置规则                                     |
+| B4       | license 能力（eda-license、提交侧 license 预留）整体移入后续迭代                                                                                      |
+| B5       | 最小提交审计：`logs/.eda-submit.log` 追加一行，best-effort                                                                                            |
+| REVIEW   | code-review 发现的 10 项问题全部并入本期修复（§8）                                                                                                    |
 
 ## 3. 配置与策略层
 
@@ -115,9 +112,12 @@ Modules 4.5.2，LSF 10.1）完成只读验证与 `/tmp` 临时实测，关键结
   （含选项值）都要做 shell 转义才能安全复制执行。
 - `--dry-run` 输出保留人类可读摘要，末行输出**完整、引号安全、可直接复制执行**
   的 bsub 命令行（含 `-app/-n/-cwd/-J/-o/-e/-q` 与转义后的命令）。
-- 定位：高级工程师需要 wrapper 未覆盖的参数时，复制 dry-run 输出、追加自己的
-  bsub 参数后直接执行——约定（profile、日志命名、cwd）全部保留在生成命令里。
-  不在 eda-run 内做参数透传。
+- 定位：高级工程师需要 wrapper 未覆盖的参数时，复制 dry-run 输出、**在命令词
+  之前插入**所需 bsub 选项后直接执行——约定（profile、日志命名、cwd）全部保留
+  在生成命令里。不在 eda-run 内做参数透传。
+- 注意：bsub 语法为 `bsub [options] command [args...]`，行尾追加选项会被并入
+  命令串；末行的命令部分以单个 shell 词输出（与真实提交 argv 一致，视觉上为
+  二次转义），仅保证 sh/bash 粘贴执行（csh 引号语法不同）。
 
 ### 4.2 提交反馈与审计（A1 + B5）
 
@@ -125,6 +125,7 @@ Modules 4.5.2，LSF 10.1）完成只读验证与 `/tmp` 临时实测，关键结
 
 - 捕获 bsub 输出并原样打印；用 `sed -n 's/^Job <\([0-9][0-9]*\)>.*/\1/p'`
   提取首个 jobid；提取失败则不打印引导（行为退化到与现状一致）。
+
 - 引导输出：
 
   ```text
@@ -135,9 +136,11 @@ Modules 4.5.2，LSF 10.1）完成只读验证与 `/tmp` 临时实测，关键结
   ```
 
 - 逻辑封装为 common.sh 函数，eda-run 与 eda-submit 共用。
+
 - **审计（B5）**：提交成功后向 `$LOG_DIR/.eda-submit.log` 追加一行：
   `时间|用户|cwd|app|ncpu|queue|jobid|转义后的完整命令`。
   best-effort：写入失败（`2>/dev/null || true`）绝不阻塞提交，jobid 提取失败也照记。
+
 - eda-submit 的 stdin 重定向（`< "$SCRIPT"`）保持不变。
 
 ### 4.3 eda-submit 选项冲突（REVIEW-4）
@@ -159,13 +162,13 @@ Modules 4.5.2，LSF 10.1）完成只读验证与 `/tmp` 临时实测，关键结
 
 ### 5.1 所有权边界与升级行为
 
-| 路径 | 所有权 | 升级行为 |
-| --- | --- | --- |
+| 路径                                 | 所有权 | 升级行为                             |
+| ------------------------------------ | ------ | ------------------------------------ |
 | `bin/ lib/ modulefiles/ doc/ tests/` | 项目包 | 整体替换（先清后装），无废弃文件残留 |
-| `etc/eda.conf etc/apps.d/*.conf` | 站点 | 保留已有文件（现状不变） |
-| `etc/lsf/lsb.applications.eda` | 项目包 | 随包更新 |
-| `etc/profile.d/` | 项目包 | 随包更新（现状不变） |
-| `site/` | 站点 | install.sh 只创建骨架，永不覆盖内容 |
+| `etc/eda.conf etc/apps.d/*.conf`     | 站点   | 保留已有文件（现状不变）             |
+| `etc/lsf/lsb.applications.eda`       | 项目包 | 随包更新                             |
+| `etc/profile.d/`                     | 项目包 | 随包更新（现状不变）                 |
+| `site/`                              | 站点   | install.sh 只创建骨架，永不覆盖内容  |
 
 整体替换仅针对上表包属目录，`etc/`、`site/` 绝不 rm。`--dry-run` 如实预览。
 回滚机制不做；文档写明「升级前备份包属目录」。
@@ -277,15 +280,15 @@ eda-run / eda-submit / eda-interactive 命令模式共用。
 
 ## 9. 已完成的实测验证（2026-12-10）
 
-| 验证项 | 平台 | 结论 |
-| --- | --- | --- |
+| 验证项                                | 平台                                | 结论                                                                                        |
+| ------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------- |
 | RHEL 系 csh/tcsh 加载 profile.d/*.csh | el7 setup-2.8.71 / el8 setup-2.12.2 | csh.login（登录）与 csh.cshrc 的 `!$?loginsh` 分支（非登录）均遍历 source；lsf.csh 实测生效 |
-| tcsh `-l` 唯一标志合法 | el7 tcsh 6.18 / el8 tcsh 6.20 | `tcsh -l` 单独使用 loginsh=1 且 LSF 环境完整；`-l -c` 组合才被拒（手册：-l 须为唯一标志） |
-| site 同名遮蔽 + source 扩展 | Modules 3.2.10 / 4.5.2 | 包变量 + 站点变量全部就位；嵌套 module load 正常；unload 干净；撤 site 目录回退包定义 |
-| 循环引用坑 | 同上 | 4.5.2 静默残缺环境；3.2.10 报 ERROR:161 但仍部分导出 → 文档明令禁止 |
-| LSF #INCLUDE 支持 | LSF 10.1 man（VM 自带） | lsb.applications.5 明确支持 `#INCLUDE "path"`，badmin reconfig 生效 |
-| 集群 profile 现状 | 两套测试集群 | lsb.applications 均为空模板（bapp 无 profile）→ 部署时需 §5.5 接入 |
-| el7 Modules 缺口 | CentOS 7.9 VM | 讨论期间已由需求方补装 environment-modules 3.2.10 |
+| tcsh `-l` 唯一标志合法                | el7 tcsh 6.18 / el8 tcsh 6.20       | `tcsh -l` 单独使用 loginsh=1 且 LSF 环境完整；`-l -c` 组合才被拒（手册：-l 须为唯一标志）   |
+| site 同名遮蔽 + source 扩展           | Modules 3.2.10 / 4.5.2              | 包变量 + 站点变量全部就位；嵌套 module load 正常；unload 干净；撤 site 目录回退包定义       |
+| 循环引用坑                            | 同上                                | 4.5.2 静默残缺环境；3.2.10 报 ERROR:161 但仍部分导出 → 文档明令禁止                         |
+| LSF #INCLUDE 支持                     | LSF 10.1 man（VM 自带）             | lsb.applications.5 明确支持 `#INCLUDE "path"`，badmin reconfig 生效                         |
+| 集群 profile 现状                     | 两套测试集群                        | lsb.applications 均为空模板（bapp 无 profile）→ 部署时需 §5.5 接入                          |
+| el7 Modules 缺口                      | CentOS 7.9 VM                       | 讨论期间已由需求方补装 environment-modules 3.2.10                                           |
 
 ## 10. 测试计划
 
