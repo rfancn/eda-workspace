@@ -162,6 +162,7 @@ info_out=$(EDA_ROOT="$ROOT" PATH=/usr/bin:/bin "$ROOT/bin/eda-info")
 assert_contains "EDA_VERSION    : $version" "$info_out" "eda-info: version"
 assert_contains "EDA_CONFIG" "$info_out" "eda-info: config path"
 assert_contains "SOFTWARE_ROOT" "$info_out" "eda-info: software root"
+assert_contains "MEMORY_POLICY  : see bapp -l" "$info_out" "eda-info: memory policy pointer"
 
 help_out=$("$ROOT/bin/eda-help")
 assert_contains "eda-resources" "$help_out" "eda-help: eda-resources"
@@ -959,6 +960,63 @@ assert_contains "rusage[mem=2000]" "$res_live" "memory: live value from bapp"
 res_off=$(EDA_ROOT="$ROOT" EDA_APP=spectre PATH=/usr/bin:/bin "$ROOT/bin/eda-resources")
 assert_contains "bapp -l spectre" "$res_off" "memory: pointer when LSF unavailable"
 case "$res_off" in *"16G"*) fail "memory: hint value removed" ;; *) pass "memory: hint value removed" ;; esac
+
+# LSF profile 未配置（virtuoso 无 EDA_LSF_APP）：即使 bapp 存在也只指路
+res_none=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=virtuoso "$ROOT/bin/eda-resources")
+assert_contains "Managed by LSF profile '<none>'" "$res_none" "memory: no profile pointer"
+case "$res_none" in *"live from bapp"*) fail "memory: no profile skips live" ;; *) pass "memory: no profile skips live" ;; esac
+
+# bapp 存在但 profile 未定义：指路
+cat > "$FAKEBIN/bapp" <<'EOF'
+#!/bin/sh
+echo "No application profiles found."
+exit 0
+EOF
+chmod +x "$FAKEBIN/bapp"
+res_noprof=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-resources")
+assert_contains "bapp -l spectre" "$res_noprof" "memory: pointer when profile undefined"
+case "$res_noprof" in *"live from bapp"*) fail "memory: undefined profile skips live" ;; *) pass "memory: undefined profile skips live" ;; esac
+
+# RES_REQ 等号形态可解析
+cat > "$FAKEBIN/bapp" <<'EOF'
+#!/bin/sh
+if [ "$1" = "-l" ] && [ "$2" = "spectre" ]; then
+    echo "Application Name: spectre"
+    echo "RES_REQ = rusage[mem=4000]"
+    exit 0
+fi
+echo "No application profiles found."
+exit 0
+EOF
+chmod +x "$FAKEBIN/bapp"
+res_eq=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-resources")
+assert_contains "rusage[mem=4000]" "$res_eq" "memory: RES_REQ equals form parsed"
+
+# 名称归属守卫：bapp 对 spectre 返回 spectre_highmem 内容时不得张冠李戴
+cat > "$FAKEBIN/bapp" <<'EOF'
+#!/bin/sh
+if [ "$1" = "-l" ] && [ "$2" = "spectre" ]; then
+    echo "Application Name: spectre_highmem"
+    echo "RES_REQ: rusage[mem=8000]"
+    exit 0
+fi
+echo "No application profiles found."
+exit 0
+EOF
+chmod +x "$FAKEBIN/bapp"
+res_guard=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-resources")
+case "$res_guard" in *"live from bapp"*) fail "memory: profile guard rejects foreign profile" ;; *) pass "memory: profile guard rejects foreign profile" ;; esac
+case "$res_guard" in *"8000"*) fail "memory: profile guard hides foreign value" ;; *) pass "memory: profile guard hides foreign value" ;; esac
+assert_contains "bapp -l spectre" "$res_guard" "memory: profile guard pointer fallback"
+
+# 提示变量不得回归到 apps.d 配置
+if grep -q EDA_DEFAULT_MEM "$ROOT"/etc/apps.d/*.conf 2>/dev/null; then
+    fail "memory: EDA_DEFAULT_MEM absent from apps.d"
+else
+    pass "memory: EDA_DEFAULT_MEM absent from apps.d"
+fi
+
+rm -f "$FAKEBIN/bapp"
 
 echo
 echo "Passed: $passed"

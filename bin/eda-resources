@@ -22,9 +22,13 @@ echo "Job Type        : ${EDA_JOB_TYPE:-Not configured}"
 # 内存真相在 LSF 运行时：bapp 可用时显示真实 RES_REQ，否则指路
 MEM_LINE="Managed by LSF profile '${EDA_LSF_APP:-<none>}' (bapp -l ${EDA_LSF_APP:-<profile>})"
 if command -v bapp >/dev/null 2>&1 && [ -n "${EDA_LSF_APP:-}" ]; then
-    _res_req=$(bapp -l "$EDA_LSF_APP" 2>/dev/null | sed -n 's/^[[:space:]]*RES_REQ[[:space:]]*[:=][[:space:]]*//p' | head -n 1)
-    if [ -n "$_res_req" ]; then
-        MEM_LINE="$_res_req (live from bapp)"
+    _bapp_out=$(bapp -l "$EDA_LSF_APP" 2>/dev/null)
+    # 校验输出确属当前 profile，避免前缀策略（如 spectre_highmem）张冠李戴
+    if printf '%s\n' "$_bapp_out" | grep -Fqw -- "$EDA_LSF_APP"; then
+        _res_req=$(printf '%s\n' "$_bapp_out" | sed -n 's/^[[:space:]]*RES_REQ[[:space:]]*[:=][[:space:]]*//p' | head -n 1)
+        if [ -n "$_res_req" ]; then
+            MEM_LINE="$_res_req (live from bapp)"
+        fi
     fi
 fi
-echo "Memory Policy   : $MEM_LINE"
+printf '%s\n' "Memory Policy   : $MEM_LINE"
