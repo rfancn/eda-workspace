@@ -1278,13 +1278,25 @@ LSF_ENVDIR="$LSF_FAKE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-app
 inc_count2=$(grep -cF "$INC_LINE" "$LSF_APP_FILE")
 assert_eq "1" "$inc_count2" "lsf-apps: idempotent second run"
 bak_count=$(ls "$LSF_FAKE/lsbatch/cluster1/configdir/" | grep -c "lsb.applications.bak")
-if [ "$bak_count" -ge 1 ]; then pass "lsf-apps: backup created"; else fail "lsf-apps: backup created"; fi
+if [ "$bak_count" -eq 1 ]; then pass "lsf-apps: backup created"; else fail "lsf-apps: backup created"; fi
 # 已存在时明确提示跳过，且不再生成新备份
 bak_count_before=$bak_count
 skip_out=$(LSF_ENVDIR="$LSF_FAKE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
 assert_contains "已存在，跳过" "$skip_out" "lsf-apps: skip message"
 bak_count_after=$(ls "$LSF_FAKE/lsbatch/cluster1/configdir/" | grep -c "lsb.applications.bak")
 assert_eq "$bak_count_before" "$bak_count_after" "lsf-apps: skip leaves no new backup"
+
+# 重装保留目标文件 mode/owner：umask 077 下也不应退化为 600
+LSF_PERM="$TMP_ROOT/lsf-conf-perm"
+LSF_PERM_FILE="$LSF_PERM/lsbatch/cluster1/configdir/lsb.applications"
+mkdir -p "$LSF_PERM/lsbatch/cluster1/configdir"
+printf '# stock template\n' > "$LSF_PERM_FILE"
+chmod 664 "$LSF_PERM_FILE"
+(umask 077; LSF_ENVDIR="$LSF_PERM" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1)
+perm_rc=$?
+assert_eq "0" "$perm_rc" "lsf-apps: keep-perm run succeeds"
+assert_eq "664" "$(stat -c '%a' "$LSF_PERM_FILE")" "lsf-apps: target mode preserved"
+
 # LSF_ENVDIR 缺失 → 报错
 noenv_out=$(env -u LSF_ENVDIR "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
 noenv_rc=$?
@@ -1304,12 +1316,14 @@ else
     pass "lsf-apps: dry-run does not modify"
 fi
 
-# lsb.applications 缺失时创建仅含 #INCLUDE 的文件
+# lsb.applications 缺失时创建仅含 #INCLUDE 的文件，权限固定 644（不受 umask 影响）
 LSF_MISS="$TMP_ROOT/lsf-conf-miss"
+LSF_MISS_FILE="$LSF_MISS/lsbatch/cluster1/configdir/lsb.applications"
 mkdir -p "$LSF_MISS/lsbatch/cluster1/configdir"
-LSF_ENVDIR="$LSF_MISS" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1
+(umask 077; LSF_ENVDIR="$LSF_MISS" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1)
 assert_eq "0" "$?" "lsf-apps: missing applications file succeeds"
-assert_eq "$INC_LINE" "$(cat "$LSF_MISS/lsbatch/cluster1/configdir/lsb.applications")" "lsf-apps: missing applications file created"
+assert_eq "$INC_LINE" "$(cat "$LSF_MISS_FILE")" "lsf-apps: missing applications file created"
+assert_eq "644" "$(stat -c '%a' "$LSF_MISS_FILE")" "lsf-apps: new file mode 644"
 
 # 多集群目录 → 拒绝并要求人工处理
 LSF_MULTI="$TMP_ROOT/lsf-conf-multi"
@@ -1318,6 +1332,32 @@ multi_out=$(LSF_ENVDIR="$LSF_MULTI" "$ROOT/install.sh" --prefix "$INST_PREFIX" -
 multi_rc=$?
 assert_eq "1" "$multi_rc" "lsf-apps: multiple clusters fail"
 assert_contains "Handle multiple clusters manually" "$multi_out" "lsf-apps: multiple clusters message"
+
+# 无集群目录 → 明确提示未找到
+LSF_NONE="$TMP_ROOT/lsf-conf-none"
+mkdir -p "$LSF_NONE/lsbatch"
+none_out=$(LSF_ENVDIR="$LSF_NONE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+none_rc=$?
+assert_eq "1" "$none_rc" "lsf-apps: no cluster fails"
+assert_contains "No cluster configdir found under" "$none_out" "lsf-apps: no cluster message"
+
+# 已存在异路径 include → 拒绝，避免重复定义
+LSF_OTHER="$TMP_ROOT/lsf-conf-other"
+LSF_OTHER_FILE="$LSF_OTHER/lsbatch/cluster1/configdir/lsb.applications"
+mkdir -p "$LSF_OTHER/lsbatch/cluster1/configdir"
+printf '#INCLUDE "/other/path/lsb.applications.eda"\n# stock template\n' > "$LSF_OTHER_FILE"
+cp "$LSF_OTHER_FILE" "$TMP_ROOT/stock-applications-other"
+other_out=$(LSF_ENVDIR="$LSF_OTHER" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+other_rc=$?
+assert_eq "1" "$other_rc" "lsf-apps: other-path include fails"
+assert_contains "different lsb.applications.eda path" "$other_out" "lsf-apps: other-path include message"
+if cmp -s "$LSF_OTHER_FILE" "$TMP_ROOT/stock-applications-other"; then
+    pass "lsf-apps: other-path file unchanged"
+else
+    fail "lsf-apps: other-path file unchanged"
+fi
+other_line_count=$(grep -cF "$INC_LINE" "$LSF_OTHER_FILE")
+assert_eq "0" "$other_line_count" "lsf-apps: other-path no second include"
 
 # 不可写 configdir → 拒绝（root 下无意义）
 if [ "$(id -u)" -eq 0 ]; then
@@ -1333,31 +1373,54 @@ else
     assert_contains "not writable" "$ro_out" "lsf-apps: unwritable configdir message"
 fi
 
-# configdir 可写但存在只读陈旧 .new：写入失败必须 rc 1，不得谎报成功或覆盖目标
+# 陈旧只读 .new 与指向哨兵的 .new 符号链接：均被忽略，目标正确且不触碰旧文件
 if [ "$(id -u)" -eq 0 ]; then
     echo "SKIP: root 下只读 .new 用例无意义"
 else
     LSF_STALE="$TMP_ROOT/lsf-conf-stale"
-    LSF_STALE_FILE="$LSF_STALE/lsbatch/cluster1/configdir/lsb.applications"
-    mkdir -p "$LSF_STALE/lsbatch/cluster1/configdir"
-    printf '# stock template\n' > "$LSF_STALE_FILE"
-    printf 'STALE NEW CONTENT\n' > "$LSF_STALE_FILE.new"
-    chmod 444 "$LSF_STALE_FILE.new"
-    cp "$LSF_STALE_FILE" "$TMP_ROOT/stock-applications-stale"
+    STALE_DIR="$LSF_STALE/lsbatch/cluster1/configdir"
+    mkdir -p "$STALE_DIR"
+    printf '# stock template\n' > "$STALE_DIR/lsb.applications"
+    printf 'STALE NEW CONTENT\n' > "$STALE_DIR/lsb.applications.new"
+    chmod 444 "$STALE_DIR/lsb.applications.new"
+    cp "$STALE_DIR/lsb.applications.new" "$TMP_ROOT/stale-new-sentinel"
     stale_out=$(LSF_ENVDIR="$LSF_STALE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
     stale_rc=$?
-    [ -e "$LSF_STALE_FILE.new" ] && chmod 644 "$LSF_STALE_FILE.new"
-    assert_eq "1" "$stale_rc" "lsf-apps: stale .new write fails"
-    case "$stale_out" in
-        *"已插入"*) fail "lsf-apps: stale .new no false success" ;;
-        *) pass "lsf-apps: stale .new no false success" ;;
-    esac
-    if cmp -s "$LSF_STALE_FILE" "$TMP_ROOT/stock-applications-stale"; then
-        pass "lsf-apps: stale .new target unchanged"
+    assert_eq "0" "$stale_rc" "lsf-apps: stale .new ignored"
+    assert_eq "$INC_LINE" "$(head -n 1 "$STALE_DIR/lsb.applications")" "lsf-apps: stale .new target correct"
+    if cmp -s "$STALE_DIR/lsb.applications.new" "$TMP_ROOT/stale-new-sentinel"; then
+        pass "lsf-apps: stale .new untouched"
     else
-        fail "lsf-apps: stale .new target unchanged"
+        fail "lsf-apps: stale .new untouched"
     fi
+    chmod 644 "$STALE_DIR/lsb.applications.new"
+
+    # .new 是指向哨兵文件的符号链接：mktemp 不应沿链接写入
+    LSF_LINK="$TMP_ROOT/lsf-conf-link"
+    LINK_DIR="$LSF_LINK/lsbatch/cluster1/configdir"
+    mkdir -p "$LINK_DIR"
+    printf '# stock template\n' > "$LINK_DIR/lsb.applications"
+    printf 'LINK SENTINEL\n' > "$TMP_ROOT/link-sentinel"
+    ln -s "$TMP_ROOT/link-sentinel" "$LINK_DIR/lsb.applications.new"
+    link_out=$(LSF_ENVDIR="$LSF_LINK" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+    link_rc=$?
+    assert_eq "0" "$link_rc" "lsf-apps: .new symlink ignored"
+    assert_eq "$INC_LINE" "$(head -n 1 "$LINK_DIR/lsb.applications")" "lsf-apps: .new symlink target correct"
+    assert_eq "LINK SENTINEL" "$(cat "$TMP_ROOT/link-sentinel")" "lsf-apps: symlink sentinel untouched"
 fi
+
+# 内置 profile 缺失（非 dry-run）→ 拒绝，避免写入指向无效文件的 include
+SRC_NOLSF="$TMP_ROOT/src-nolsf"
+mkdir -p "$SRC_NOLSF"
+cp -a "$ROOT/bin" "$ROOT/lib" "$ROOT/modulefiles" "$ROOT/doc" "$ROOT/etc" "$ROOT/install.sh" "$SRC_NOLSF/"
+mv "$SRC_NOLSF/etc/lsf/lsb.applications.eda" "$TMP_ROOT/nolsf-builtin.saved"
+LSF_NOLSF="$TMP_ROOT/lsf-conf-nolsf"
+mkdir -p "$LSF_NOLSF/lsbatch/cluster1/configdir"
+nolsf_out=$(LSF_ENVDIR="$LSF_NOLSF" "$SRC_NOLSF/install.sh" --prefix "$TMP_ROOT/inst-nolsf" --with-lsf-apps 2>&1)
+nolsf_rc=$?
+mv "$TMP_ROOT/nolsf-builtin.saved" "$SRC_NOLSF/etc/lsf/lsb.applications.eda"
+assert_eq "1" "$nolsf_rc" "lsf-apps: missing builtin profile fails"
+assert_contains "Built-in profile missing" "$nolsf_out" "lsf-apps: missing builtin profile message"
 
 echo
 echo "Passed: $passed"

@@ -217,10 +217,14 @@ if [ "$WITH_LSF_APPS" -eq 1 ]; then
         echo "ERROR: LSF_ENVDIR is not set. Initialize the LSF environment first." >&2
         exit 1
     fi
-    # 定位唯一集群 configdir
+    # 定位唯一集群 configdir；无匹配时 glob 保持字面量，由 -d 检查捕获
     set -- "$LSF_ENVDIR"/lsbatch/*/configdir
-    if [ $# -ne 1 ] || [ ! -d "$1" ]; then
-        echo "ERROR: Expected exactly one cluster configdir under $LSF_ENVDIR/lsbatch/." >&2
+    if [ $# -eq 1 ] && [ ! -d "$1" ]; then
+        echo "ERROR: No cluster configdir found under $LSF_ENVDIR/lsbatch/." >&2
+        exit 1
+    fi
+    if [ $# -ne 1 ]; then
+        echo "ERROR: Expected exactly one cluster configdir under $LSF_ENVDIR/lsbatch/, found $#." >&2
         echo "Handle multiple clusters manually." >&2
         exit 1
     fi
@@ -230,19 +234,34 @@ if [ "$WITH_LSF_APPS" -eq 1 ]; then
     fi
     LSB_APP_FILE="$1/lsb.applications"
     INCLUDE_LINE="#INCLUDE \"$PREFIX/etc/lsf/lsb.applications.eda\""
+    # 非 dry-run 时内置 profile 必须已落盘，否则 include 指向不存在的文件
+    if [ "$DRY_RUN" -eq 0 ] && [ ! -f "$PREFIX/etc/lsf/lsb.applications.eda" ]; then
+        echo "ERROR: Built-in profile missing: $PREFIX/etc/lsf/lsb.applications.eda" >&2
+        exit 1
+    fi
     if [ -f "$LSB_APP_FILE" ] && grep -qF "$INCLUDE_LINE" "$LSB_APP_FILE"; then
         echo "已存在，跳过: $INCLUDE_LINE"
+    elif [ -f "$LSB_APP_FILE" ] && grep -q '#INCLUDE .*lsb\.applications\.eda' "$LSB_APP_FILE"; then
+        # 已指向其他路径的 profile：拒绝重复定义，交人工处理
+        echo "ERROR: $LSB_APP_FILE already includes a different lsb.applications.eda path." >&2
+        echo "检测到异路径 #INCLUDE，请人工确认后处理，避免重复定义。" >&2
+        exit 1
     elif [ "$DRY_RUN" -eq 1 ]; then
         echo "DRY-RUN: backup and prepend INCLUDE to $LSB_APP_FILE"
     else
+        # mktemp 生成同目录不可预测临时文件：防符号链接攻击，且不受陈旧 .new 阻塞
+        TMP_NEW=$(mktemp "$1/.lsb.applications.XXXXXX") || exit 1
         if [ -f "$LSB_APP_FILE" ]; then
-            cp -p "$LSB_APP_FILE" "$LSB_APP_FILE.bak.$(date +%Y%m%d%H%M%S)" || exit 1
-            printf '%s\n' "$INCLUDE_LINE" > "$LSB_APP_FILE.new" || { echo "ERROR: Failed to write $LSB_APP_FILE.new" >&2; exit 1; }
-            cat "$LSB_APP_FILE" >> "$LSB_APP_FILE.new" || { echo "ERROR: Failed to write $LSB_APP_FILE.new" >&2; exit 1; }
+            cp -p "$LSB_APP_FILE" "$LSB_APP_FILE.bak.$(date +%Y%m%d%H%M%S).$$" || { rm -f "$TMP_NEW"; exit 1; }
+            # 先 cp -p 继承 mode/owner，再截断写入保留 inode 属性
+            cp -p "$LSB_APP_FILE" "$TMP_NEW" || { rm -f "$TMP_NEW"; exit 1; }
+            printf '%s\n' "$INCLUDE_LINE" > "$TMP_NEW" || { rm -f "$TMP_NEW"; echo "ERROR: Failed to write $TMP_NEW" >&2; exit 1; }
+            cat "$LSB_APP_FILE" >> "$TMP_NEW" || { rm -f "$TMP_NEW"; echo "ERROR: Failed to write $TMP_NEW" >&2; exit 1; }
         else
-            printf '%s\n' "$INCLUDE_LINE" > "$LSB_APP_FILE.new" || { echo "ERROR: Failed to write $LSB_APP_FILE.new" >&2; exit 1; }
+            printf '%s\n' "$INCLUDE_LINE" > "$TMP_NEW" || { rm -f "$TMP_NEW"; echo "ERROR: Failed to write $TMP_NEW" >&2; exit 1; }
+            chmod 644 "$TMP_NEW" || { rm -f "$TMP_NEW"; echo "ERROR: Failed to chmod $TMP_NEW" >&2; exit 1; }
         fi
-        mv "$LSB_APP_FILE.new" "$LSB_APP_FILE" || exit 1
+        mv "$TMP_NEW" "$LSB_APP_FILE" || { rm -f "$TMP_NEW"; exit 1; }
         echo "已插入: $INCLUDE_LINE"
         echo "下一步: 由 LSF 管理员执行 badmin reconfig，然后用 bapp -l 验证。"
     fi
