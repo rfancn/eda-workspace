@@ -6,20 +6,20 @@ proc ModulesHelp { } {
 
 module-whatis "EDA Base Environment"
 
-# LSF 环境说明
-# LSF 环境由站点的登录环境初始化。
-# 本模块只设置 EDA 环境，不加载 LSF。
+# LSF 环境由站点的登录环境初始化，本模块不加载 LSF。
 
-# EDA 命令
-prepend-path PATH /shared/eda/bin
-
-# EDA 全局配置
-setenv EDA_ROOT /shared/eda
-setenv EDA_CONFIG /shared/eda/etc/eda.conf
-
-# 软件安装根目录（可通过已有环境变量覆盖）
-if { ![info exists ::env(EDA_SOFTWARE_ROOT)] } {
-    setenv EDA_SOFTWARE_ROOT /shared/eda/software
+# 安装根目录：尊重 profile.d 已设置的 EDA_ROOT（支持 install.sh --prefix）
+if { [info exists ::env(EDA_ROOT)] } {
+    set eda_root $::env(EDA_ROOT)
+} else {
+    set eda_root /shared/eda
 }
 
-# 策略默认值由 etc/eda.conf 和 etc/apps.d 提供，不在此设置
+prepend-path PATH $eda_root/bin
+setenv EDA_ROOT $eda_root
+setenv EDA_CONFIG $eda_root/etc/eda.conf
+
+if { ![info exists ::env(EDA_SOFTWARE_ROOT)] } {
+    set eda_sw_default $eda_root/software
+    setenv EDA_SOFTWARE_ROOT $eda_sw_default
+}

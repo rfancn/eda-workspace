@@ -172,7 +172,7 @@ assert_contains "eda-log -d" "$help_out" "eda-help: eda-log -d"
 
 # 11. profile.d 幂等性
 profile_out=$(MODULEPATH=/existing/modulefiles PATH=/usr/bin:/bin sh -c '. "$1/etc/profile.d/eda.sh"; . "$1/etc/profile.d/eda.sh"; printf "%s|%s" "$MODULEPATH" "$PATH"' sh "$ROOT")
-assert_eq "/shared/eda/modulefiles:/existing/modulefiles|/shared/eda/bin:/usr/bin:/bin" "$profile_out" "profile.d: sh idempotent"
+assert_eq "/shared/eda/site/modulefiles:/shared/eda/modulefiles:/existing/modulefiles|/shared/eda/bin:/usr/bin:/bin" "$profile_out" "profile.d: sh idempotent"
 
 if command -v csh >/dev/null 2>&1; then
     csh_out=$(csh -f <<EOF
@@ -183,7 +183,7 @@ source "$ROOT/etc/profile.d/eda.csh"
 echo "\$MODULEPATH|\$PATH"
 EOF
 )
-    assert_eq "/shared/eda/modulefiles:/existing/modulefiles|/shared/eda/bin:/usr/bin:/bin" "$csh_out" "profile.d: csh idempotent"
+    assert_eq "/shared/eda/site/modulefiles:/shared/eda/modulefiles:/existing/modulefiles|/shared/eda/bin:/usr/bin:/bin" "$csh_out" "profile.d: csh idempotent"
 else
     echo "SKIP: csh not found"
 fi
@@ -1017,6 +1017,22 @@ else
 fi
 
 rm -f "$FAKEBIN/bapp"
+
+# 22. site 层：env 守卫 source + eda/base 尊重 EDA_ROOT
+mkdir -p "$TMP_ROOT/site-root/site"
+printf 'export SITE_TEST_VAR=site-ok\n' > "$TMP_ROOT/site-root/site/env.sh"
+site_out=$(EDA_ROOT="$TMP_ROOT/site-root" sh -c '. "$1/etc/profile.d/eda.sh"; printf "%s" "${SITE_TEST_VAR:-}"' sh "$ROOT")
+assert_eq "site-ok" "$site_out" "site: env.sh sourced when present"
+no_site_out=$(EDA_ROOT="$TMP_ROOT/empty-root" sh -c '. "$1/etc/profile.d/eda.sh" 2>/dev/null; echo rc=$?' sh "$ROOT")
+assert_contains "rc=0" "$no_site_out" "site: absent env.sh is harmless"
+
+# eda/base Tcl：EDA_ROOT 条件模式存在
+if command -v tclsh >/dev/null 2>&1; then
+    base_src=$(cat "$ROOT/modulefiles/eda/base")
+    assert_contains "info exists ::env(EDA_ROOT)" "$base_src" "eda/base: respects EDA_ROOT env"
+else
+    echo "SKIP: tclsh not found (eda/base check)"
+fi
 
 echo
 echo "Passed: $passed"

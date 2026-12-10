@@ -16,6 +16,18 @@ case ":${MODULEPATH:-}:" in
 esac
 export MODULEPATH
 
+# 站点定制 modulefiles（前置，同名遮蔽包定义）
+case ":${MODULEPATH:-}:" in
+    *":$EDA_ROOT/site/modulefiles:"*) ;;
+    *) MODULEPATH="$EDA_ROOT/site/modulefiles${MODULEPATH:+:$MODULEPATH}" ;;
+esac
+export MODULEPATH
+
+# 站点全局环境（license 服务器等），未创建时零影响
+if [ -r "$EDA_ROOT/site/env.sh" ]; then
+    . "$EDA_ROOT/site/env.sh"
+fi
+
 # EDA 命令
 case ":${PATH:-}:" in
     *":$EDA_ROOT/bin:"*) ;;

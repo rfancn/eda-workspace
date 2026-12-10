@@ -23,6 +23,16 @@ if ( "$MODULEPATH" !~ *"$EDA_ROOT/modulefiles"* ) then
     endif
 endif
 
+# 站点定制 modulefiles（前置，同名遮蔽包定义）
+if ( "$MODULEPATH" !~ *"$EDA_ROOT/site/modulefiles"* ) then
+    setenv MODULEPATH "$EDA_ROOT/site/modulefiles:$MODULEPATH"
+endif
+
+# 站点全局环境（license 服务器等），未创建时零影响
+if ( -r "$EDA_ROOT/site/env.csh" ) then
+    source "$EDA_ROOT/site/env.csh"
+endif
+
 if ( ! $?PATH ) then
     setenv PATH ""
 endif
