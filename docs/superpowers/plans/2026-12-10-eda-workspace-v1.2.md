@@ -1774,6 +1774,10 @@ fi
 6. 测试更新：权限保留（664+umask 077 子 shell）、新建 644、陈旧/符号链接 `.new`
    不再影响安装（mktemp 独占名，旧 stale-.new 用例语义更新为「忽略且目标正确」）、
    异路径 include rc 1、零集群 rc 1、内置文件缺失 rc 1、备份计数 ==1。
+7. **复审第三轮（安全闭环）**：备份亦经 mktemp 创建后 mv 到日期名（cp -p 直写
+   可预测名会跟随预置符号链接）；444 只读目标兼容（cp -p 后 chmod u+w，写完
+   stat 恢复原 mode）；异路径检测 `grep -qi '#include[[:space:]].*lsb\.applications\.eda'`
+   （覆盖小写/tab）；配套回归测试。
 
 - [ ] **Step 4: 全量测试 + shellcheck**
 
