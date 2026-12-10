@@ -80,6 +80,11 @@ for f in "$LOG_DIR"/*."$JOBID".out; do
     fi
 done
 
+# 本地日志已命中且非 follow：直接读文件，跳过 LSF 查询
+if [ -n "$OUT" ] && [ "$FOLLOW" -eq 0 ]; then
+    exec cat "$OUT"
+fi
+
 # 查询作业状态；LSF 未加载时跳过
 STATUS=""
 if command -v bjobs >/dev/null 2>&1; then

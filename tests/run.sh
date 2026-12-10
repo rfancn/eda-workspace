@@ -896,6 +896,26 @@ else
     fail "eda_run_bsub: audit app pipe sanitized"
 fi
 
+# 20. eda-log 本地命中时不查 LSF
+mkdir -p "$TMP_ROOT/logtest2"
+printf 'local-hit\n' > "$TMP_ROOT/logtest2/job.54321.out"
+cat > "$FAKEBIN/bjobs" <<'EOF'
+#!/bin/sh
+echo CALLED > "$TMP_ROOT_MARKER/bjobs_called"
+echo "DONE"
+EOF
+chmod +x "$FAKEBIN/bjobs"
+TMP_ROOT_MARKER="$TMP_ROOT"
+export TMP_ROOT_MARKER
+local_out=$(EDA_ROOT="$ROOT" PATH="$FAKEBIN:/usr/bin:/bin" "$ROOT/bin/eda-log" -d "$TMP_ROOT/logtest2" 54321 2>&1)
+assert_eq "local-hit" "$local_out" "eda-log: local hit content"
+if [ -e "$TMP_ROOT/bjobs_called" ]; then
+    fail "eda-log: local hit skips bjobs RPC"
+else
+    pass "eda-log: local hit skips bjobs RPC"
+fi
+rm -f "$TMP_ROOT/bjobs_called"
+
 echo
 echo "Passed: $passed"
 echo "Failed: $failed"
