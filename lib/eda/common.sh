@@ -43,20 +43,20 @@ eda_require_module() {
     command -v module >/dev/null 2>&1 || eda_die "Environment Modules is not initialized."
 }
 
-# 校验 Application Profile 名
+# 校验 Application Profile 名（拒绝 - 开头，与 JOB_NAME 规则一致）
 eda_validate_profile() {
     case "$1" in
-        ''|*[!A-Za-z0-9._-]*)
+        ''|-*|*[!A-Za-z0-9._-]*)
             eda_error "Invalid application profile: $1"
             exit 2
             ;;
     esac
 }
 
-# 校验队列名（调用方保证非空）
+# 校验队列名（调用方保证非空；拒绝 - 开头，纵深防御）
 eda_validate_queue() {
     case "$1" in
-        *[!A-Za-z0-9._-]*)
+        -*|*[!A-Za-z0-9._-]*)
             eda_error "Invalid queue name: $1"
             exit 2
             ;;
@@ -64,8 +64,11 @@ eda_validate_queue() {
 }
 
 # 单引号安全转义：供 bsub 命令拼接与 dry-run 展示使用
+# 哨兵点号防止命令替换剥离参数末尾换行
 eda_quote() {
-    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+    _eda_q=$(printf '%s.' "$1" | sed "s/'/'\\\\''/g")
+    _eda_q=${_eda_q%.}
+    printf "'%s'" "$_eda_q"
 }
 
 # GUI 应用批处理保护
@@ -85,4 +88,24 @@ eda_prepare_logdir() {
     if [ ! -w "$1" ]; then
         eda_die "Log directory is not writable: $1"
     fi
+}
+
+# 按命令名解析应用策略：匹配 apps.d 各配置的 EDA_APP_COMMANDS。
+# 返回首个匹配的 app 名；无匹配输出空。命令名不得跨应用重复。
+eda_resolve_app() {
+    _eda_cmd_name=$1
+    for _eda_conf in "$EDA_ROOT"/etc/apps.d/*.conf; do
+        [ -r "$_eda_conf" ] || continue
+        _eda_match=$(
+            . "$_eda_conf" >/dev/null 2>&1
+            case " ${EDA_APP_COMMANDS:-} " in
+                *" $_eda_cmd_name "*) basename "$_eda_conf" .conf ;;
+            esac
+        )
+        if [ -n "$_eda_match" ]; then
+            printf '%s' "$_eda_match"
+            return 0
+        fi
+    done
+    return 0
 }

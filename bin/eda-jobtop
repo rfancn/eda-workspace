@@ -3,6 +3,14 @@
 # 实时查看当前用户的 LSF 作业资源使用情况
 # CPU_USED 通过两次 cpu_used 采样计算，785% 表示约使用 7.85 个 CPU 核心
 
+# 读取 EDA 公共函数（安装不完整时立即报错）
+EDA_ROOT=${EDA_ROOT:-/shared/eda}
+if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
+    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/eda/common.sh not found" >&2
+    exit 1
+fi
+. "$EDA_ROOT/lib/eda/common.sh"
+
 INTERVAL=2
 COUNT=1
 COUNT_SET=0
@@ -96,14 +104,6 @@ fi
 if [ "$FOLLOW" -eq 1 ] && [ "$COUNT_SET" -eq 0 ]; then
     COUNT=0
 fi
-
-# 读取 EDA 公共函数（安装不完整时立即报错）
-EDA_ROOT=${EDA_ROOT:-/shared/eda}
-if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
-    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/eda/common.sh not found" >&2
-    exit 1
-fi
-. "$EDA_ROOT/lib/eda/common.sh"
 
 eda_require_lsf bjobs
 

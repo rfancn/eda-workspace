@@ -233,6 +233,83 @@ broken_rc=$?
 assert_eq "1" "$broken_rc" "missing lib: exit code"
 assert_contains "Incomplete installation" "$broken_out" "missing lib: message"
 
+# 15. 命令名 → 应用策略映射
+resolve_out=$(EDA_ROOT="$ROOT" sh -c '
+    . "$EDA_ROOT/lib/eda/common.sh"
+    printf "%s\n" "$(eda_resolve_app vcs)"
+    printf "%s\n" "$(eda_resolve_app simv)"
+    printf "%s\n" "$(eda_resolve_app spectre)"
+    printf "%s\n" "$(eda_resolve_app verdi)"
+    printf "[%s]\n" "$(eda_resolve_app unknown_cmd)"
+')
+assert_eq "vcs
+vcs
+spectre
+verdi
+[]" "$resolve_out" "resolve: command names map to app policies"
+
+# vcs+verdi 混载上下文：EDA_APP=verdi 时按命令仍解析出 vcs
+mixed_out=$(EDA_ROOT="$ROOT" EDA_APP=verdi sh -c '
+    . "$EDA_ROOT/lib/eda/common.sh"
+    r=$(eda_resolve_app vcs)
+    [ -n "$r" ] && EDA_APP=$r
+    . "$EDA_ROOT/lib/eda/config.sh"
+    printf "%s|%s" "$EDA_APP" "${EDA_JOB_TYPE:-}"
+')
+assert_eq "vcs|batch" "$mixed_out" "resolve: vcs job under verdi context"
+
+# 命令名跨应用唯一性
+dup_out=$(EDA_ROOT="$ROOT" sh -c '
+    for f in "$EDA_ROOT"/etc/apps.d/*.conf; do
+        ( . "$f"; for c in ${EDA_APP_COMMANDS:-}; do echo "$c"; done )
+    done | sort | uniq -d')
+assert_eq "" "$dup_out" "resolve: command names unique across apps"
+
+# 转义保真：内嵌换行
+nl_out=$(EDA_ROOT="$ROOT" sh -c '
+    . "$EDA_ROOT/lib/eda/common.sh"
+    q=$(eda_quote "a
+b")
+    eval "set -- $q"
+    printf "argc=%s" "$#"
+    [ "$1" = "a
+b" ] && printf " preserved"
+')
+assert_contains "argc=1 preserved" "$nl_out" "quote: embedded newline preserved"
+
+# 转义保真：末尾换行（哨兵法，命令替换会剥离裸末尾换行）
+nl_tail=$(EDA_ROOT="$ROOT" sh -c '
+    . "$EDA_ROOT/lib/eda/common.sh"
+    v=$(printf "a\nx"); v=${v%x}
+    q=$(eda_quote "$v")
+    eval "set -- $q"
+    [ "$1" = "$v" ] && printf "trailing preserved"
+')
+assert_eq "trailing preserved" "$nl_tail" "quote: trailing newline preserved"
+
+# 校验器拒绝 - 开头
+EDA_ROOT="$ROOT" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_validate_profile "-J"' >/dev/null 2>&1
+assert_eq "2" "$?" "validate: profile leading dash rejected"
+EDA_ROOT="$ROOT" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_validate_queue "-q"' >/dev/null 2>&1
+assert_eq "2" "$?" "validate: queue leading dash rejected"
+
+# 缺库回归保护：全部命令（eda-help 除外），含 jobtop 带非法参数场景
+for _f in "$ROOT"/bin/eda-*; do
+    case "$_f" in */eda-help) continue ;; esac
+    _out=$(EDA_ROOT="$TMP_ROOT/broken-install" "$_f" </dev/null 2>&1)
+    _rc=$?
+    if [ "$_rc" -eq 1 ]; then
+        case "$_out" in
+            *"Incomplete installation"*) pass "missing lib: $(basename "$_f")" ;;
+            *) fail "missing lib: $(basename "$_f") message" ;;
+        esac
+    else
+        fail "missing lib: $(basename "$_f") exit code (got $_rc)"
+    fi
+done
+_out=$(EDA_ROOT="$TMP_ROOT/broken-install" "$ROOT/bin/eda-jobtop" --bogus </dev/null 2>&1)
+assert_eq "1" "$?" "missing lib: jobtop reports install error before usage"
+
 echo
 echo "Passed: $passed"
 echo "Failed: $failed"
