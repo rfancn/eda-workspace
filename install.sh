@@ -241,7 +241,7 @@ if [ "$WITH_LSF_APPS" -eq 1 ]; then
     fi
     if [ -f "$LSB_APP_FILE" ] && grep -qF "$INCLUDE_LINE" "$LSB_APP_FILE"; then
         echo "已存在，跳过: $INCLUDE_LINE"
-    elif [ -f "$LSB_APP_FILE" ] && grep -q '#INCLUDE .*lsb\.applications\.eda' "$LSB_APP_FILE"; then
+    elif [ -f "$LSB_APP_FILE" ] && grep -qi '#include[[:space:]].*lsb\.applications\.eda' "$LSB_APP_FILE"; then
         # 已指向其他路径的 profile：拒绝重复定义，交人工处理
         echo "ERROR: $LSB_APP_FILE already includes a different lsb.applications.eda path." >&2
         echo "检测到异路径 #INCLUDE，请人工确认后处理，避免重复定义。" >&2
@@ -252,11 +252,20 @@ if [ "$WITH_LSF_APPS" -eq 1 ]; then
         # mktemp 生成同目录不可预测临时文件：防符号链接攻击，且不受陈旧 .new 阻塞
         TMP_NEW=$(mktemp "$1/.lsb.applications.XXXXXX") || exit 1
         if [ -f "$LSB_APP_FILE" ]; then
-            cp -p "$LSB_APP_FILE" "$LSB_APP_FILE.bak.$(date +%Y%m%d%H%M%S).$$" || { rm -f "$TMP_NEW"; exit 1; }
+            # 备份同样经 mktemp+mv：备份名可能被预置为符号链接，mv 只替换链接本身，不穿透写入
+            BAK_TMP=$(mktemp "$1/lsb.applications.bak.XXXXXX") || exit 1
+            cp -p "$LSB_APP_FILE" "$BAK_TMP" || { rm -f "$TMP_NEW" "$BAK_TMP"; exit 1; }
+            mv "$BAK_TMP" "$LSB_APP_FILE.bak.$(date +%Y%m%d%H%M%S).$$" || { rm -f "$TMP_NEW" "$BAK_TMP"; exit 1; }
             # 先 cp -p 继承 mode/owner，再截断写入保留 inode 属性
             cp -p "$LSB_APP_FILE" "$TMP_NEW" || { rm -f "$TMP_NEW"; exit 1; }
+            # 只读目标：临时放开写位完成写入，随后恢复原 mode；stat 不可用时保留 u+w
+            _orig_mode=$(stat -c %a "$LSB_APP_FILE" 2>/dev/null || stat -f %Lp "$LSB_APP_FILE" 2>/dev/null || echo "")
+            chmod u+w "$TMP_NEW" || { rm -f "$TMP_NEW"; exit 1; }
             printf '%s\n' "$INCLUDE_LINE" > "$TMP_NEW" || { rm -f "$TMP_NEW"; echo "ERROR: Failed to write $TMP_NEW" >&2; exit 1; }
             cat "$LSB_APP_FILE" >> "$TMP_NEW" || { rm -f "$TMP_NEW"; echo "ERROR: Failed to write $TMP_NEW" >&2; exit 1; }
+            if [ -n "$_orig_mode" ]; then
+                chmod "$_orig_mode" "$TMP_NEW" || { rm -f "$TMP_NEW"; exit 1; }
+            fi
         else
             printf '%s\n' "$INCLUDE_LINE" > "$TMP_NEW" || { rm -f "$TMP_NEW"; echo "ERROR: Failed to write $TMP_NEW" >&2; exit 1; }
             chmod 644 "$TMP_NEW" || { rm -f "$TMP_NEW"; echo "ERROR: Failed to chmod $TMP_NEW" >&2; exit 1; }

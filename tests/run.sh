@@ -1274,6 +1274,11 @@ if [ -f "$1" ] && cmp -s "$1" "$TMP_ROOT/stock-applications"; then
 else
     fail "lsf-apps: backup preserves original"
 fi
+if [ -f "$1" ] && [ ! -L "$1" ]; then
+    pass "lsf-apps: backup is regular file"
+else
+    fail "lsf-apps: backup is regular file"
+fi
 LSF_ENVDIR="$LSF_FAKE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1
 inc_count2=$(grep -cF "$INC_LINE" "$LSF_APP_FILE")
 assert_eq "1" "$inc_count2" "lsf-apps: idempotent second run"
@@ -1296,6 +1301,23 @@ chmod 664 "$LSF_PERM_FILE"
 perm_rc=$?
 assert_eq "0" "$perm_rc" "lsf-apps: keep-perm run succeeds"
 assert_eq "664" "$(stat -c '%a' "$LSF_PERM_FILE")" "lsf-apps: target mode preserved"
+
+# 只读 444 目标：仍可插入并恢复原 mode（root 下权限语义不同，SKIP）
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP: root 下 444 目标用例无意义"
+else
+    LSF_ROTGT="$TMP_ROOT/lsf-conf-rotgt"
+    LSF_ROTGT_FILE="$LSF_ROTGT/lsbatch/cluster1/configdir/lsb.applications"
+    mkdir -p "$LSF_ROTGT/lsbatch/cluster1/configdir"
+    printf '# stock template\n' > "$LSF_ROTGT_FILE"
+    chmod 444 "$LSF_ROTGT_FILE"
+    rotgt_out=$(LSF_ENVDIR="$LSF_ROTGT" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+    rotgt_rc=$?
+    assert_eq "0" "$rotgt_rc" "lsf-apps: read-only target succeeds"
+    assert_eq "$INC_LINE" "$(head -n 1 "$LSF_ROTGT_FILE")" "lsf-apps: read-only target include at top"
+    assert_eq "444" "$(stat -c '%a' "$LSF_ROTGT_FILE")" "lsf-apps: read-only target mode restored"
+    chmod 644 "$LSF_ROTGT_FILE"
+fi
 
 # LSF_ENVDIR 缺失 → 报错
 noenv_out=$(env -u LSF_ENVDIR "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
@@ -1359,6 +1381,25 @@ fi
 other_line_count=$(grep -cF "$INC_LINE" "$LSF_OTHER_FILE")
 assert_eq "0" "$other_line_count" "lsf-apps: other-path no second include"
 
+# 小写 include 与 tab 分隔的异路径变体也必须识别
+LSF_LC="$TMP_ROOT/lsf-conf-lc"
+LSF_LC_FILE="$LSF_LC/lsbatch/cluster1/configdir/lsb.applications"
+mkdir -p "$LSF_LC/lsbatch/cluster1/configdir"
+printf '#include "/other/path/lsb.applications.eda"\n# stock template\n' > "$LSF_LC_FILE"
+lc_out=$(LSF_ENVDIR="$LSF_LC" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+lc_rc=$?
+assert_eq "1" "$lc_rc" "lsf-apps: lowercase include fails"
+assert_eq "0" "$(grep -cF "$INC_LINE" "$LSF_LC_FILE")" "lsf-apps: lowercase include no second"
+
+LSF_TAB="$TMP_ROOT/lsf-conf-tab"
+LSF_TAB_FILE="$LSF_TAB/lsbatch/cluster1/configdir/lsb.applications"
+mkdir -p "$LSF_TAB/lsbatch/cluster1/configdir"
+printf '#INCLUDE\t"/other/path/lsb.applications.eda"\n# stock template\n' > "$LSF_TAB_FILE"
+tab_out=$(LSF_ENVDIR="$LSF_TAB" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+tab_rc=$?
+assert_eq "1" "$tab_rc" "lsf-apps: tab-separated include fails"
+assert_eq "0" "$(grep -cF "$INC_LINE" "$LSF_TAB_FILE")" "lsf-apps: tab-separated no second"
+
 # 不可写 configdir → 拒绝（root 下无意义）
 if [ "$(id -u)" -eq 0 ]; then
     echo "SKIP: root 下不可写 configdir 用例无意义"
@@ -1408,6 +1449,36 @@ else
     assert_eq "$INC_LINE" "$(head -n 1 "$LINK_DIR/lsb.applications")" "lsf-apps: .new symlink target correct"
     assert_eq "LINK SENTINEL" "$(cat "$TMP_ROOT/link-sentinel")" "lsf-apps: symlink sentinel untouched"
 fi
+
+# 备份名符号链接攻击：后台安装取 $!（即 install.sh 的 $$），按当前及随后数秒预置备份名链接→哨兵
+# 竞态说明：若安装已先创建真备份则跳过预置，避免反向覆盖；无论是否命中攻击，均断言安全属性
+LSF_RACE="$TMP_ROOT/lsf-conf-race"
+RACE_DIR="$LSF_RACE/lsbatch/cluster1/configdir"
+mkdir -p "$RACE_DIR"
+printf '# stock template\n' > "$RACE_DIR/lsb.applications"
+printf 'RACE SENTINEL\n' > "$TMP_ROOT/race-sentinel"
+LSF_ENVDIR="$LSF_RACE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1 &
+race_pid=$!
+race_now=$(date +%s)
+for s in 0 1 2 3; do
+    race_ts=$(date -d "@$((race_now + s))" +%Y%m%d%H%M%S)
+    race_name="$RACE_DIR/lsb.applications.bak.$race_ts.$race_pid"
+    [ -e "$race_name" ] || ln -s "$TMP_ROOT/race-sentinel" "$race_name" 2>/dev/null || true
+done
+wait "$race_pid"
+race_rc=$?
+# 清理未被安装器替换掉的多余攻击链接，只保留真实备份
+for f in "$RACE_DIR"/lsb.applications.bak.*; do
+    [ -L "$f" ] && rm -f "$f"
+done
+assert_eq "0" "$race_rc" "lsf-apps: backup symlink attack install succeeds"
+assert_eq "RACE SENTINEL" "$(cat "$TMP_ROOT/race-sentinel")" "lsf-apps: backup symlink sentinel untouched"
+race_bak_count=0
+for f in "$RACE_DIR"/lsb.applications.bak.*; do
+    [ -f "$f" ] && race_bak_count=$((race_bak_count + 1))
+done
+assert_eq "1" "$race_bak_count" "lsf-apps: backup regular after attack"
+assert_eq "$INC_LINE" "$(head -n 1 "$RACE_DIR/lsb.applications")" "lsf-apps: attack target include at top"
 
 # 内置 profile 缺失（非 dry-run）→ 拒绝，避免写入指向无效文件的 include
 SRC_NOLSF="$TMP_ROOT/src-nolsf"
