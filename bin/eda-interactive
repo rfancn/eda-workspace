@@ -20,6 +20,12 @@ Usage:
 
 Without --: request an interactive shell.
 With --:    run the command interactively on the allocated resource.
+
+Options:
+  -n, --cpu N       CPU cores
+  -q, --queue NAME  LSF queue
+      --app NAME    LSF application profile
+  -h, --help        Show help
 EOF
 }
 
@@ -41,8 +47,12 @@ while [ $# -gt 0 ]; do
             usage; exit 0 ;;
         --)
             shift; break ;;
-        *)
+        -*)
             echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+        *)
+            eda_error "Unexpected argument: $1"
+            echo "commands must follow '--', e.g. eda-interactive -- <command>" >&2
+            usage >&2; exit 2 ;;
     esac
 done
 
@@ -72,12 +82,15 @@ QUEUE=${QUEUE_OVERRIDE:-${EDA_LSF_INTERACTIVE_QUEUE:-interactive}}
 eda_validate_queue "$QUEUE"
 
 if [ $# -gt 0 ]; then
-    eda_guard_gui
     APP=${APP_OVERRIDE:-${EDA_LSF_APP:-${EDA_LSF_INTERACTIVE_APP:-generic}}}
 else
     APP=${APP_OVERRIDE:-${EDA_LSF_INTERACTIVE_APP:-generic}}
 fi
 eda_validate_profile "$APP"
+# 错误优先级对齐 eda-run：非法 --app（rc 2）先于 GUI 拦截（rc 1）
+if [ $# -gt 0 ]; then
+    eda_guard_gui
+fi
 eda_require_lsf bsub
 
 if [ $# -gt 0 ]; then

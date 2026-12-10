@@ -760,10 +760,29 @@ int_gui_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/ed
 int_gui_rc=$?
 assert_eq "1" "$int_gui_rc" "interactive: GUI command blocked"
 assert_contains "GUI application" "$int_gui_out" "interactive: GUI message"
-# 无 -- 时行为不变（shell 模式）
-int_shell_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" 2>&1)
+# 无 -- 时行为不变（shell 模式）；显式 SHELL 保证确定性
+int_shell_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" SHELL=/bin/bash "$ROOT/bin/eda-interactive" 2>&1)
 assert_contains "-Is" "$int_shell_out" "interactive: shell mode unchanged"
+assert_contains "/bin/bash -l" "$int_shell_out" "interactive: shell mode login shell"
 case "$int_shell_out" in *"/bin/echo"*) fail "interactive: shell mode has no command" ;; *) pass "interactive: shell mode has no command" ;; esac
+
+# shell 模式不应用 GUI 拦截：EDA_APP=verdi 上下文中仍可申请交互 shell
+int_shell_gui_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" SHELL=/bin/bash EDA_APP=verdi "$ROOT/bin/eda-interactive" 2>&1)
+int_shell_gui_rc=$?
+assert_eq "0" "$int_shell_gui_rc" "interactive: shell mode ignores GUI context"
+assert_contains "-Is" "$int_shell_gui_out" "interactive: GUI-context shell has -Is"
+assert_contains "/bin/bash -l" "$int_shell_gui_out" "interactive: GUI-context shell login"
+case "$int_shell_gui_out" in *"GUI application"*) fail "interactive: GUI context does not block shell" ;; *) pass "interactive: GUI context does not block shell" ;; esac
+
+# --app 覆盖优先级（命令模式与 shell 模式）
+int_appcmd_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --app custom -- /bin/echo hi 2>&1)
+int_appcmd_rc=$?
+assert_eq "0" "$int_appcmd_rc" "interactive: --app command mode exit"
+assert_contains "-app custom" "$int_appcmd_out" "interactive: --app command mode wins"
+int_appshell_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --app custom 2>&1)
+int_appshell_rc=$?
+assert_eq "0" "$int_appshell_rc" "interactive: --app shell mode exit"
+assert_contains "-app custom" "$int_appshell_out" "interactive: --app shell mode wins"
 
 # -- 后无命令 → 回退 shell 模式
 int_sep_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- 2>&1)
@@ -795,10 +814,36 @@ int_simv_rc=$?
 assert_eq "0" "$int_simv_rc" "interactive: simv under verdi submits"
 assert_contains "-app vcs" "$int_simv_out" "interactive: simv maps to vcs"
 
+# 站点配置接线：交互式 CPU / 队列环境变量生效
+int_wire_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_INTERACTIVE_NCPU=12 EDA_LSF_INTERACTIVE_QUEUE=night "$ROOT/bin/eda-interactive" -- /bin/echo hi 2>&1)
+int_wire_rc=$?
+assert_eq "0" "$int_wire_rc" "interactive: config wiring exit"
+assert_contains "-n 12" "$int_wire_out" "interactive: interactive cpu wired"
+assert_contains "-q night" "$int_wire_out" "interactive: interactive queue wired"
+assert_contains "-app generic" "$int_wire_out" "interactive: interactive app wired"
+
+# -n 0 / 非法 --app → rc 2
+int_zero_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -n 0 -- /bin/echo hi 2>&1)
+assert_eq "2" "$?" "interactive: zero cpu exit"
+int_badapp_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --app 'a b' -- /bin/echo hi 2>&1)
+assert_eq "2" "$?" "interactive: invalid app exit"
+# 非法 --app 先于 GUI 拦截（错误优先级对齐 eda-run）
+int_prio_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/eda-interactive" --app 'a b' -- /bin/echo hi 2>&1)
+int_prio_rc=$?
+assert_eq "2" "$int_prio_rc" "interactive: invalid --app before GUI guard"
+assert_contains "Invalid application profile" "$int_prio_out" "interactive: invalid --app message"
+
+# 裸命令（无 --）→ rc 2 并指路
+int_bare_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" /bin/echo hi 2>&1)
+int_bare_rc=$?
+assert_eq "2" "$int_bare_rc" "interactive: bare command exit"
+assert_contains "commands must follow '--'" "$int_bare_out" "interactive: bare command hint"
+
 # --help
 int_help_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --help 2>&1)
 assert_eq "0" "$?" "interactive: --help exit"
 assert_contains "Usage:" "$int_help_out" "interactive: --help usage"
+assert_contains "-h, --help" "$int_help_out" "interactive: --help lists -h"
 
 # shell 模式遵守 SHELL 覆盖
 int_shell_override=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" SHELL=/bin/sh "$ROOT/bin/eda-interactive" 2>&1)
