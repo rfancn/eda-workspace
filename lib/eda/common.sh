@@ -21,10 +21,10 @@ eda_is_uint() {
     return 0
 }
 
-# 校验 CPU 数量必须为正整数
+# 校验 CPU 数量必须为正整数（校验类错误 exit 2）
 eda_validate_cpu() {
-    eda_is_uint "$1" || eda_die "Invalid CPU count: $1"
-    [ "$1" -ge 1 ] || eda_die "CPU must be >= 1"
+    eda_is_uint "$1" || { eda_error "Invalid CPU count: $1"; exit 2; }
+    [ "$1" -ge 1 ] || { eda_error "CPU must be >= 1"; exit 2; }
 }
 
 # 校验作业 ID 必须为数字
@@ -41,4 +41,48 @@ eda_require_lsf() {
 # 检查 Environment Modules 是否已初始化
 eda_require_module() {
     command -v module >/dev/null 2>&1 || eda_die "Environment Modules is not initialized."
+}
+
+# 校验 Application Profile 名
+eda_validate_profile() {
+    case "$1" in
+        ''|*[!A-Za-z0-9._-]*)
+            eda_error "Invalid application profile: $1"
+            exit 2
+            ;;
+    esac
+}
+
+# 校验队列名（调用方保证非空）
+eda_validate_queue() {
+    case "$1" in
+        *[!A-Za-z0-9._-]*)
+            eda_error "Invalid queue name: $1"
+            exit 2
+            ;;
+    esac
+}
+
+# 单引号安全转义：供 bsub 命令拼接与 dry-run 展示使用
+eda_quote() {
+    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+# GUI 应用批处理保护
+eda_guard_gui() {
+    if [ "${EDA_JOB_TYPE:-}" = "gui" ]; then
+        eda_error "${EDA_APP:-This application} is a GUI application (EDA_JOB_TYPE=gui)."
+        echo "Use an ETX session instead, or set EDA_JOB_TYPE=batch to override." >&2
+        exit 1
+    fi
+}
+
+# 日志目录创建与可写检查
+eda_prepare_logdir() {
+    if [ ! -d "$1" ]; then
+        mkdir -p "$1" || eda_die "Cannot create log directory: $1"
+    fi
+    if [ ! -w "$1" ]; then
+        eda_die "Log directory is not writable: $1"
+    fi
 }

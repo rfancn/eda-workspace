@@ -211,6 +211,28 @@ prio_val() {
 assert_eq "spectre-logs|8" "$(prio_val)" "priority: apps.d overrides eda.conf"
 assert_eq "user-logs|32" "$(prio_val EDA_LOG_DIR=user-logs EDA_DEFAULT_NCPU=32)" "priority: user env overrides both"
 
+# 14. common.sh 基础函数
+common_out=$(EDA_ROOT="$ROOT" sh -c '
+    . "$EDA_ROOT/lib/eda/common.sh"
+    printf "%s\n" "$(eda_quote "a b")"
+    printf "%s\n" "$(eda_quote "it'\''s")"
+    printf "%s\n" "$(eda_quote "\$HOME")"
+    q=$(eda_quote "x y'\''z")
+    eval "set -- $q"
+    printf "argc=%s arg1=%s\n" "$#" "$1"
+')
+assert_contains "'a b'" "$common_out" "quote: space arg"
+assert_contains "'it'\\''s'" "$common_out" "quote: single quote"
+assert_contains "'\$HOME'" "$common_out" "quote: dollar literal"
+assert_contains "argc=1 arg1=x y'z" "$common_out" "quote: eval roundtrip"
+
+# 缺库明确报错（用空目录模拟不完整安装）
+mkdir -p "$TMP_ROOT/broken-install"
+broken_out=$(EDA_ROOT="$TMP_ROOT/broken-install" "$ROOT/bin/eda-cancel" 123 2>&1)
+broken_rc=$?
+assert_eq "1" "$broken_rc" "missing lib: exit code"
+assert_contains "Incomplete installation" "$broken_out" "missing lib: message"
+
 echo
 echo "Passed: $passed"
 echo "Failed: $failed"

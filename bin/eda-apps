@@ -1,10 +1,12 @@
 #!/bin/sh
 
-# 读取 EDA 公共函数
+# 读取 EDA 公共函数（安装不完整时立即报错）
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
-if [ -r "$EDA_ROOT/lib/eda/common.sh" ]; then
-    . "$EDA_ROOT/lib/eda/common.sh"
+if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
+    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/eda/common.sh not found" >&2
+    exit 1
 fi
+. "$EDA_ROOT/lib/eda/common.sh"
 
 eda_require_module
 
