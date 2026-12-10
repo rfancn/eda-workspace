@@ -1333,6 +1333,32 @@ else
     assert_contains "not writable" "$ro_out" "lsf-apps: unwritable configdir message"
 fi
 
+# configdir 可写但存在只读陈旧 .new：写入失败必须 rc 1，不得谎报成功或覆盖目标
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP: root 下只读 .new 用例无意义"
+else
+    LSF_STALE="$TMP_ROOT/lsf-conf-stale"
+    LSF_STALE_FILE="$LSF_STALE/lsbatch/cluster1/configdir/lsb.applications"
+    mkdir -p "$LSF_STALE/lsbatch/cluster1/configdir"
+    printf '# stock template\n' > "$LSF_STALE_FILE"
+    printf 'STALE NEW CONTENT\n' > "$LSF_STALE_FILE.new"
+    chmod 444 "$LSF_STALE_FILE.new"
+    cp "$LSF_STALE_FILE" "$TMP_ROOT/stock-applications-stale"
+    stale_out=$(LSF_ENVDIR="$LSF_STALE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+    stale_rc=$?
+    [ -e "$LSF_STALE_FILE.new" ] && chmod 644 "$LSF_STALE_FILE.new"
+    assert_eq "1" "$stale_rc" "lsf-apps: stale .new write fails"
+    case "$stale_out" in
+        *"已插入"*) fail "lsf-apps: stale .new no false success" ;;
+        *) pass "lsf-apps: stale .new no false success" ;;
+    esac
+    if cmp -s "$LSF_STALE_FILE" "$TMP_ROOT/stock-applications-stale"; then
+        pass "lsf-apps: stale .new target unchanged"
+    else
+        fail "lsf-apps: stale .new target unchanged"
+    fi
+fi
+
 echo
 echo "Passed: $passed"
 echo "Failed: $failed"

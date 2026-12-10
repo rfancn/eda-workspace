@@ -237,10 +237,10 @@ if [ "$WITH_LSF_APPS" -eq 1 ]; then
     else
         if [ -f "$LSB_APP_FILE" ]; then
             cp -p "$LSB_APP_FILE" "$LSB_APP_FILE.bak.$(date +%Y%m%d%H%M%S)" || exit 1
-            printf '%s\n' "$INCLUDE_LINE" > "$LSB_APP_FILE.new"
-            cat "$LSB_APP_FILE" >> "$LSB_APP_FILE.new"
+            printf '%s\n' "$INCLUDE_LINE" > "$LSB_APP_FILE.new" || { echo "ERROR: Failed to write $LSB_APP_FILE.new" >&2; exit 1; }
+            cat "$LSB_APP_FILE" >> "$LSB_APP_FILE.new" || { echo "ERROR: Failed to write $LSB_APP_FILE.new" >&2; exit 1; }
         else
-            printf '%s\n' "$INCLUDE_LINE" > "$LSB_APP_FILE.new"
+            printf '%s\n' "$INCLUDE_LINE" > "$LSB_APP_FILE.new" || { echo "ERROR: Failed to write $LSB_APP_FILE.new" >&2; exit 1; }
         fi
         mv "$LSB_APP_FILE.new" "$LSB_APP_FILE" || exit 1
         echo "已插入: $INCLUDE_LINE"
