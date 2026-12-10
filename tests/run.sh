@@ -745,6 +745,105 @@ else
     fail "eda_run_bsub: audit newline sanitized"
 fi
 
+# 19. eda-interactive 命令模式
+cat > "$FAKEBIN/bsub" <<'EOF'
+#!/bin/sh
+echo "FAKE_BSUB: $*"
+EOF
+chmod +x "$FAKEBIN/bsub"
+int_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -n 8 -- /bin/echo "a b" 2>&1)
+assert_contains "-Is" "$int_out" "interactive: -Is preserved"
+assert_contains "-n 8" "$int_out" "interactive: cpu"
+assert_contains "'a b'" "$int_out" "interactive: command quoted"
+# GUI 上下文拦截：命令本身真实存在（/bin/echo），EDA_APP=verdi 触发 gui 策略
+int_gui_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/eda-interactive" -- /bin/echo hi 2>&1)
+int_gui_rc=$?
+assert_eq "1" "$int_gui_rc" "interactive: GUI command blocked"
+assert_contains "GUI application" "$int_gui_out" "interactive: GUI message"
+# 无 -- 时行为不变（shell 模式）
+int_shell_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" 2>&1)
+assert_contains "-Is" "$int_shell_out" "interactive: shell mode unchanged"
+case "$int_shell_out" in *"/bin/echo"*) fail "interactive: shell mode has no command" ;; *) pass "interactive: shell mode has no command" ;; esac
+
+# -- 后无命令 → 回退 shell 模式
+int_sep_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- 2>&1)
+assert_contains "-Is" "$int_sep_out" "interactive: bare -- falls back to shell mode"
+
+# 空选项值快速失败（不得静默回退默认值）
+for opt in -n -q --app; do
+    int_empty_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" "$opt" "" /bin/echo hi 2>&1)
+    int_empty_rc=$?
+    assert_eq "2" "$int_empty_rc" "interactive: $opt empty value exit"
+done
+assert_contains "requires a non-empty value" "$int_empty_out" "interactive: empty value message"
+
+# 命令不存在 → rc 1
+int_miss_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- definitely_missing_cmd 2>&1)
+int_miss_rc=$?
+assert_eq "1" "$int_miss_rc" "interactive: missing command exit"
+assert_contains "Command not found in PATH" "$int_miss_out" "interactive: missing command message"
+
+# 命令模式策略跟命令走：simv → vcs，不被 GUI 拦截
+int_simv_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/eda-interactive" -- simv +test 2>&1)
+int_simv_rc=$?
+assert_eq "0" "$int_simv_rc" "interactive: simv under verdi submits"
+assert_contains "-app vcs" "$int_simv_out" "interactive: simv maps to vcs"
+
+# --help
+int_help_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --help 2>&1)
+assert_eq "0" "$?" "interactive: --help exit"
+assert_contains "Usage:" "$int_help_out" "interactive: --help usage"
+
+# shell 模式遵守 SHELL 覆盖
+int_shell_override=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" SHELL=/bin/sh "$ROOT/bin/eda-interactive" 2>&1)
+assert_contains "/bin/sh -l" "$int_shell_override" "interactive: SHELL override preserved"
+
+# 恶意命令参数 argv 保真：按 bsub 语义空格拼接后交 sh 还原原始 argv
+mkdir -p "$TMP_ROOT/int-bin"
+cat > "$TMP_ROOT/int-bin/bsub" <<'EOF'
+#!/bin/sh
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -app|-q|-n|-cwd) shift 2 ;;
+        -Is) shift ;;
+        *) break ;;
+    esac
+done
+last="$*"
+eval "set -- $last"
+echo "INT_ARGC=$#"
+i=0
+for a in "$@"; do i=$((i+1)); printf 'INT_ARG%s=<%s>\n' "$i" "$a"; done
+EOF
+chmod +x "$TMP_ROOT/int-bin/bsub"
+int_argv_out=$(PATH="$TMP_ROOT/int-bin:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- /bin/echo "a b" "it's" 'd"q' 'a\cb' '$HOME' 2>&1)
+assert_eq "0" "$?" "interactive: nasty args exit"
+assert_contains "INT_ARGC=6" "$int_argv_out" "interactive: nasty args argc"
+assert_contains "INT_ARG1=</bin/echo>" "$int_argv_out" "interactive: nasty args cmd"
+assert_contains "INT_ARG2=<a b>" "$int_argv_out" "interactive: nasty args space"
+assert_contains "INT_ARG3=<it's>" "$int_argv_out" "interactive: nasty args single quote"
+assert_contains 'INT_ARG4=<d"q>' "$int_argv_out" "interactive: nasty args double quote"
+assert_contains 'INT_ARG5=<a\cb>' "$int_argv_out" "interactive: nasty args backslash"
+assert_contains 'INT_ARG6=<$HOME>' "$int_argv_out" "interactive: nasty args dollar literal"
+
+# eda_run_bsub 审计 app 字段清洗：竖线/换行不得破坏 8 字段格式
+mkdir -p "$TMP_ROOT/appsan-logs"
+cat > "$TMP_ROOT/func-bin/bsub" <<'EOF'
+#!/bin/sh
+echo "Job <7777> is submitted to queue <normal>."
+EOF
+chmod +x "$TMP_ROOT/func-bin/bsub"
+appsan_out=$(EDA_ROOT="$ROOT" PATH="$TMP_ROOT/func-bin:$PATH" sh -c '
+    . "$EDA_ROOT/lib/eda/common.sh"
+    eda_run_bsub "$1" "x|y" 8 default "echo hi" "$2" bsub
+' sh "$TMP_ROOT/appsan-logs" "$TMP_ROOT" 2>&1)
+assert_contains "eda-log -f 7777" "$appsan_out" "eda_run_bsub: app sanitize still extracts jobid"
+if awk -F'|' 'NF==8 && $4=="x y" { found=1 } END { exit !found }' "$TMP_ROOT/appsan-logs/.eda-submit.log"; then
+    pass "eda_run_bsub: audit app pipe sanitized"
+else
+    fail "eda_run_bsub: audit app pipe sanitized"
+fi
+
 echo
 echo "Passed: $passed"
 echo "Failed: $failed"

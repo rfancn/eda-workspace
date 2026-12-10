@@ -1,6 +1,7 @@
 #!/bin/sh
 
-# 读取 EDA 公共函数（安装不完整时立即报错）
+# 申请交互式计算资源；-- 后可直接指定命令（命令模式）
+
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
 if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
     echo "ERROR: Incomplete installation: $EDA_ROOT/lib/eda/common.sh not found" >&2
@@ -8,71 +9,94 @@ if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
 fi
 . "$EDA_ROOT/lib/eda/common.sh"
 
-# 读取站点策略配置
+NCPU_OVERRIDE=""
+QUEUE_OVERRIDE=""
+APP_OVERRIDE=""
+
+usage() {
+    cat <<EOF
+Usage:
+  eda-interactive [-n CPU] [-q QUEUE] [--app PROFILE] [-- command [args...]]
+
+Without --: request an interactive shell.
+With --:    run the command interactively on the allocated resource.
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -n|--cpu)
+            [ $# -ge 2 ] || { usage >&2; exit 2; }
+            [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
+            NCPU_OVERRIDE=$2; shift 2 ;;
+        -q|--queue)
+            [ $# -ge 2 ] || { usage >&2; exit 2; }
+            [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
+            QUEUE_OVERRIDE=$2; shift 2 ;;
+        --app)
+            [ $# -ge 2 ] || { usage >&2; exit 2; }
+            [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
+            APP_OVERRIDE=$2; shift 2 ;;
+        -h|--help)
+            usage; exit 0 ;;
+        --)
+            shift; break ;;
+        *)
+            echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+
+# 命令模式：命令存在性预检，策略跟命令走
+if [ $# -gt 0 ]; then
+    if ! command -v "$1" >/dev/null 2>&1; then
+        eda_error "Command not found in PATH: $1"
+        echo "Load the software module first, or use bsub -Is directly." >&2
+        exit 1
+    fi
+    EDA_RESOLVED_APP=$(eda_resolve_app "$(basename "$1")")
+    if [ -n "$EDA_RESOLVED_APP" ]; then
+        EDA_APP=$EDA_RESOLVED_APP
+    fi
+fi
+
+# 读取站点策略配置（命令模式必须在应用解析之后）
 if [ ! -r "$EDA_ROOT/lib/eda/config.sh" ]; then
     eda_die "Incomplete installation: $EDA_ROOT/lib/eda/config.sh not found"
 fi
 . "$EDA_ROOT/lib/eda/config.sh"
 
-APP=${EDA_LSF_INTERACTIVE_APP:-generic}
-QUEUE=${EDA_LSF_INTERACTIVE_QUEUE:-interactive}
-NCPU=${EDA_INTERACTIVE_NCPU:-4}
+NCPU=${NCPU_OVERRIDE:-${EDA_INTERACTIVE_NCPU:-4}}
+eda_validate_cpu "$NCPU"
+QUEUE=${QUEUE_OVERRIDE:-${EDA_LSF_INTERACTIVE_QUEUE:-interactive}}
+eda_validate_queue "$QUEUE"
 
-while [ $# -gt 0 ]; do
-    case "$1" in
-        -n|--cpu)
-            [ $# -ge 2 ] || exit 2
-            NCPU=$2
-            shift 2
-            ;;
-        -q|--queue)
-            [ $# -ge 2 ] || exit 2
-            QUEUE=$2
-            shift 2
-            ;;
-        --app)
-            [ $# -ge 2 ] || exit 2
-            APP=$2
-            shift 2
-            ;;
-        -h|--help)
-            echo "Usage: eda-interactive [-n CPU] [-q QUEUE] [--app PROFILE]"
-            exit 0
-            ;;
-        *)
-            echo "Unknown option: $1" >&2
-            exit 2
-            ;;
-    esac
-done
-
-eda_is_uint "$NCPU" || {
-    echo "Invalid CPU count" >&2
-    exit 2
-}
-
-[ "$NCPU" -ge 1 ] || exit 2
-
-case "$APP" in
-    ''|*[!A-Za-z0-9._-]*)
-        echo "Invalid application profile: $APP" >&2
-        exit 2
-        ;;
-esac
-
-case "$QUEUE" in
-    ''|*[!A-Za-z0-9._-]*)
-        echo "Invalid queue name: $QUEUE" >&2
-        exit 2
-        ;;
-esac
-
+if [ $# -gt 0 ]; then
+    eda_guard_gui
+    APP=${APP_OVERRIDE:-${EDA_LSF_APP:-${EDA_LSF_INTERACTIVE_APP:-generic}}}
+else
+    APP=${APP_OVERRIDE:-${EDA_LSF_INTERACTIVE_APP:-generic}}
+fi
+eda_validate_profile "$APP"
 eda_require_lsf bsub
 
+if [ $# -gt 0 ]; then
+    CMD_QUOTED=""
+    for _arg in "$@"; do
+        if [ -n "$CMD_QUOTED" ]; then
+            CMD_QUOTED="$CMD_QUOTED $(eda_quote "$_arg")"
+        else
+            CMD_QUOTED=$(eda_quote "$_arg")
+        fi
+    done
+    unset _arg
+    exec bsub -Is -app "$APP" -q "$QUEUE" -n "$NCPU" -cwd "${PWD:-$(pwd)}" "$CMD_QUOTED"
+fi
+
+# shell 模式：维持现状
 exec bsub \
     -Is \
     -app "$APP" \
     -q "$QUEUE" \
     -n "$NCPU" \
-    -cwd "$PWD" \
+    -cwd "${PWD:-$(pwd)}" \
     "${SHELL:-/bin/bash}" -l

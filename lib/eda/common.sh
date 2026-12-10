@@ -148,8 +148,9 @@ eda_run_bsub() {
     # 某行形如 "Job <123> is submitted to queue <...>."；输出前后有额外行也能提取
     _eda_jobid=$(printf '%s\n' "$_eda_out" | sed -n 's/^Job <\([0-9][0-9]*\)>.*/\1/p' | head -n 1)
     if [ "$_eda_rc" -eq 0 ] && [ -n "$_eda_logdir" ]; then
-        # 审计字段清洗：cmd 保留竖线；cwd 的换行/回车/竖线替换为空格，避免破坏 8 字段格式
+        # 审计字段清洗：cmd 保留竖线；app/cwd 的换行/回车/竖线替换为空格，避免破坏 8 字段格式
         _eda_cmd=$(printf '%s' "$_eda_cmd" | tr '\n\r' '  ')
+        _eda_app=$(printf '%s' "$_eda_app" | tr '\n\r|' '   ')
         _eda_cwd=$(printf '%s' "$_eda_cwd" | tr '\n\r|' '   ')
         _eda_user=$(id -un 2>/dev/null || printf unknown)
         # 审计 best-effort：组重定向确保追加失败的错误也被静默，绝不阻塞提交
