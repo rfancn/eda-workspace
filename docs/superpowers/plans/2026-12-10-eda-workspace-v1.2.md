@@ -1759,6 +1759,22 @@ if [ "$WITH_LSF_APPS" -eq 1 ]; then
 fi
 ```
 
+- [ ] **Step 3b: 质量审查修正（必做，覆盖 Step 3 处理块的写入部分）**
+
+1. **mktemp 同目录临时文件**取代固定 `.new`（独占创建防符号链接攻击；失败分支
+   `rm -f` 清理；mv 同目录原子）：`TMP_NEW=$(mktemp "$1/.lsb.applications.XXXXXX")`。
+2. **权限/属主保留**：目标存在时先 `cp -p "$LSB_APP_FILE" "$TMP_NEW"` 再
+   `printf > "$TMP_NEW"`（截断内容、保留 mode/owner）+ `cat 原文件 >>`；
+   目标不存在时写入后 `chmod 644`。杜绝 root+umask 077 把配置变成 600。
+3. **异路径 include 策略**：已有 `#INCLUDE .*lsb\.applications\.eda` 但路径不同
+   → 醒目报错 exit 1 要求人工处理（避免重复定义 6 个 application）。
+4. **内置文件存在性校验**（非 dry-run）：`$PREFIX/etc/lsf/lsb.applications.eda`
+   缺失 → exit 1。
+5. **零/多集群文案区分**；备份名加 `.$$` 防同秒覆盖。
+6. 测试更新：权限保留（664+umask 077 子 shell）、新建 644、陈旧/符号链接 `.new`
+   不再影响安装（mktemp 独占名，旧 stale-.new 用例语义更新为「忽略且目标正确」）、
+   异路径 include rc 1、零集群 rc 1、内置文件缺失 rc 1、备份计数 ==1。
+
 - [ ] **Step 4: 全量测试 + shellcheck**
 
 Run: `sh tests/run.sh && shellcheck -S error install.sh tests/run.sh`
@@ -1843,7 +1859,9 @@ eda-run --dry-run -n 16 spectre input.scs
     非默认 --prefix 部署由 loader 自动设置 EDA_ROOT（Task 11 4f），手工部署需自行 export。
 - 新增「升级与所有权」一节：所有权边界表（同规格 §5.1）、包属目录整体替换、
   site/etc 站点文件保留、升级前备份包属目录、回滚机制不提供。
-  注明：etc/lsf 上游改名/删除 profile 文件时目标端旧文件需手工清理（etc 绝不 rm 的折中）。
+  注明：etc/lsf 上游改名/删除 profile 文件时目标端旧文件需手工清理（etc 绝不 rm 的折中）；
+  --with-lsf-apps 的校验/写入发生在主安装完成之后，其失败（rc 1）不代表主安装失败，
+  主安装产物保留；lsb.applications 的权限/属主由安装程序保留（新建为 644）。
 - 权限表补 doc/、tests/ 644。
 - 配置层约束说明（Task 1 审查建议）：apps.d 配置必须自包含，不得引用仅由
   eda.conf 定义的变量（apps.d 先求值）；两层都必须用 `${VAR:-default}` 写法，
