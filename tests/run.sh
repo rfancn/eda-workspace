@@ -501,6 +501,19 @@ fail_rc=$?
 assert_eq "3" "$fail_rc" "feedback: failure exit passthrough"
 case "$fail_out" in *"Next steps"*) fail "feedback: no hints on failure" ;; *) pass "feedback: no hints on failure" ;; esac
 
+# 双门控：rc 非 0 但输出含 Job 行 → 不引导、不审计
+cat > "$FAKEBIN/bsub" <<'EOF'
+#!/bin/sh
+echo "Job <555> is submitted to queue <normal>."
+exit 3
+EOF
+chmod +x "$FAKEBIN/bsub"
+gate_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -J gate -o "$TMP_ROOT/gate-logs" /bin/echo hi 2>&1)
+gate_rc=$?
+assert_eq "3" "$gate_rc" "gate: failure rc with Job line passthrough"
+case "$gate_out" in *"Next steps"*) fail "gate: no hints when rc!=0" ;; *) pass "gate: no hints when rc!=0" ;; esac
+if [ ! -e "$TMP_ROOT/gate-logs/.eda-submit.log" ]; then pass "gate: no audit when rc!=0"; else fail "gate: no audit when rc!=0"; fi
+
 # 审计 best-effort：审计文件本身不可写时提交仍成功
 # （把 .eda-submit.log 预先做成目录，追加写必然失败；root/非 root 行为一致）
 mkdir -p "$TMP_ROOT/audit-logs/.eda-submit.log"
@@ -513,6 +526,11 @@ ro_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-r
 ro_rc=$?
 assert_eq "0" "$ro_rc" "audit: unwritable audit file does not block submission"
 assert_contains "eda-log -f 888" "$ro_out" "audit: hints still printed"
+# 重定向静默：审计目标不可写时不得向 stderr 漏出 shell 噪声
+case "$ro_out" in
+    *"Is a directory"*|*"No such file"*) fail "audit: silent on unwritable target" ;;
+    *) pass "audit: silent on unwritable target" ;;
+esac
 
 echo
 echo "Passed: $passed"

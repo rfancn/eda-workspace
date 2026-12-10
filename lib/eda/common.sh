@@ -146,15 +146,17 @@ eda_run_bsub() {
     # 首行形如 "Job <123> is submitted to queue <...>."；输出前后有额外行也能提取
     _eda_jobid=$(printf '%s\n' "$_eda_out" | sed -n 's/^Job <\([0-9][0-9]*\)>.*/\1/p' | head -n 1)
     if [ "$_eda_rc" -eq 0 ]; then
-        # 审计 best-effort：写失败绝不阻塞提交
-        printf '%s|%s|%s|%s|%s|%s|%s|%s\n' \
-            "$(date '+%Y-%m-%d %H:%M:%S')" "${USER:-unknown}" "$PWD" \
-            "$_eda_app" "$_eda_ncpu" "${_eda_queue:-default}" \
-            "${_eda_jobid:-unknown}" "$_eda_cmd" \
-            >> "$_eda_logdir/.eda-submit.log" 2>/dev/null || true
+        # 审计 best-effort：组重定向确保追加失败的错误也被静默，绝不阻塞提交
+        {
+            printf '%s|%s|%s|%s|%s|%s|%s|%s\n' \
+                "$(date '+%Y-%m-%d %H:%M:%S')" "${USER:-unknown}" "$PWD" \
+                "$_eda_app" "$_eda_ncpu" "${_eda_queue:-default}" \
+                "${_eda_jobid:-unknown}" "$_eda_cmd" \
+                >> "$_eda_logdir/.eda-submit.log"
+        } 2>/dev/null || true
     fi
-    # 仅在成功提取到 jobid 时打印下一步引导；失败提交不误导用户
-    if [ -n "$_eda_jobid" ]; then
+    # 双门控：提交成功且提取到 jobid 才引导
+    if [ "$_eda_rc" -eq 0 ] && [ -n "$_eda_jobid" ]; then
         printf '\n'
         printf '%s\n' "Next steps:"
         printf '%s\n' "  eda-log -f $_eda_jobid     # view output in real time"
