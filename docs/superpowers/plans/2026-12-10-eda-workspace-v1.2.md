@@ -57,7 +57,7 @@ prio_val() {
         EDA_APP=spectre
         export EDA_ROOT EDA_APP
         if [ $# -gt 0 ]; then export "$@"; fi
-        sh -c '. "$EDA_ROOT/lib/eda/config.sh"; printf "%s|%s" "${EDA_LOG_DIR:-}" "${EDA_DEFAULT_NCPU:-}"'
+        sh -c '. "$1/lib/eda/config.sh"; printf "%s|%s" "${EDA_LOG_DIR:-}" "${EDA_DEFAULT_NCPU:-}"' sh "$ROOT"
     )
 }
 assert_eq "spectre-logs|8" "$(prio_val)" "priority: apps.d overrides eda.conf"
@@ -67,7 +67,7 @@ assert_eq "user-logs|32" "$(prio_val EDA_LOG_DIR=user-logs EDA_DEFAULT_NCPU=32)"
 - [ ] **Step 3: 运行验证失败**
 
 Run: `sh tests/run.sh 2>&1 | grep -A1 "priority:"`
-Expected: 两条 FAIL（现实现输出 `global-logs|2`）。
+Expected: 「apps.d overrides eda.conf」FAIL（got `global-logs|2`）；用户 env 用例在旧实现下也通过（属回归保护，非缺陷）。
 
 - [ ] **Step 4: 修复 config.sh（对调顺序）**
 
@@ -1641,6 +1641,11 @@ eda-run --dry-run -n 16 spectre input.scs
 - 新增「升级与所有权」一节：所有权边界表（同规格 §5.1）、包属目录整体替换、
   site/etc 站点文件保留、升级前备份包属目录、回滚机制不提供。
 - 权限表补 doc/、tests/ 644。
+- 配置层约束说明（Task 1 审查建议）：apps.d 配置必须自包含，不得引用仅由
+  eda.conf 定义的变量（apps.d 先求值）；两层都必须用 `${VAR:-default}` 写法，
+  否则后加载的 eda.conf 会覆盖 apps.d。同步更新 `etc/eda.conf` 与
+  `etc/apps.d/*.conf` 头注释为完整跨文件优先级「用户 env > apps.d > eda.conf > 内置默认」
+  （仅注释改动，随本任务提交）。
 
 - [ ] **Step 3: README 更新**
 
