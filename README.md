@@ -25,7 +25,7 @@
 - IBM Spectrum LSF 10.1 或兼容版本
 - Environment Modules（Tcl Modules 或 Lmod）
 - POSIX Shell（`/bin/sh`）
-- EDA 软件安装在 `EDA_SOFTWARE_ROOT`，默认 `/shared/eda/software`
+- EDA 软件安装在 `EDA_SOFTWARE_ROOT`，默认 `/shared/cad`（Cadence、Synopsys 及其他 EDA 共用）
 - LSF 环境由 `install.sh` 默认生成的登录脚本初始化，也可由站点登录环境自行初始化
 
 ## 目录结构

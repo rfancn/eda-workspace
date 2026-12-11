@@ -9,7 +9,7 @@ if ( ! $?EDA_CONFIG ) then
     setenv EDA_CONFIG $EDA_ROOT/etc/eda.conf
 endif
 if ( ! $?EDA_SOFTWARE_ROOT ) then
-    setenv EDA_SOFTWARE_ROOT $EDA_ROOT/software
+    setenv EDA_SOFTWARE_ROOT /shared/cad
 endif
 
 if ( ! $?MODULEPATH ) then

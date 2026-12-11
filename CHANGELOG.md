@@ -42,6 +42,7 @@
 - 测试清理继承的 `EDA_*` 环境，开发者环境结果与 CI 一致
 - admin-guide 交互式 CPU 变量名错误（`EDA_INTERACTIVE_NCPU`）
 - `module` 是 shell 函数，脚本子进程不继承：`eda-apps` 在 `MODULESHOME` 可用时 source 官方 init 重建；`install.sh` 不再误报 module 未找到
+- 软件 Modulefile 在 `EDA_SOFTWARE_ROOT` 未设置时回退 `/shared/cad`（Cadence/Synopsys 共用），不再依赖 `EDA_ROOT`
 
 ## [1.1.0] - 2026-12-09
 

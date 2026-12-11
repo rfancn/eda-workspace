@@ -12,7 +12,7 @@ module load eda/base
 if { [info exists ::env(EDA_SOFTWARE_ROOT)] } {
     set eda_sw $::env(EDA_SOFTWARE_ROOT)
 } else {
-    set eda_sw /shared/eda/software
+    set eda_sw /shared/cad
 }
 
 setenv SYNOPSYS_HOME $eda_sw/synopsys

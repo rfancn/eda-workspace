@@ -1293,14 +1293,14 @@ EOF
     assert_contains "PREPEND PATH=/custom/pfx/bin" "$base_custom" "eda/base: custom prefix PATH"
     assert_contains "ENV EDA_ROOT=/custom/pfx" "$base_custom" "eda/base: custom prefix EDA_ROOT"
     assert_contains "ENV EDA_CONFIG=/custom/pfx/etc/eda.conf" "$base_custom" "eda/base: custom prefix EDA_CONFIG"
-    assert_contains "ENV EDA_SOFTWARE_ROOT=/custom/pfx/software" "$base_custom" "eda/base: custom prefix software root"
+    assert_contains "ENV EDA_SOFTWARE_ROOT=/shared/cad" "$base_custom" "eda/base: shared software root"
 
     # b) 未设置 EDA_ROOT → /shared/eda
     base_default=$(env -u EDA_ROOT -u EDA_CONFIG -u EDA_SOFTWARE_ROOT tclsh "$base_harness" "$ROOT/modulefiles/eda/base")
     assert_contains "PREPEND PATH=/shared/eda/bin" "$base_default" "eda/base: default prefix PATH"
     assert_contains "ENV EDA_ROOT=/shared/eda" "$base_default" "eda/base: default prefix EDA_ROOT"
     assert_contains "ENV EDA_CONFIG=/shared/eda/etc/eda.conf" "$base_default" "eda/base: default prefix EDA_CONFIG"
-    assert_contains "ENV EDA_SOFTWARE_ROOT=/shared/eda/software" "$base_default" "eda/base: default prefix software root"
+    assert_contains "ENV EDA_SOFTWARE_ROOT=/shared/cad" "$base_default" "eda/base: default shared software root"
 
     # c) 预置 EDA_SOFTWARE_ROOT 不被覆盖
     base_presw=$(EDA_ROOT=/custom/pfx EDA_SOFTWARE_ROOT=/opt/sw env -u EDA_CONFIG tclsh "$base_harness" "$ROOT/modulefiles/eda/base")
@@ -1324,6 +1324,33 @@ EOF
     esac
 else
     echo "SKIP: tclsh not found (eda/base checks)"
+fi
+
+# 软件 modulefile 的 EDA_SOFTWARE_ROOT 回退：未设置时跟随 EDA_ROOT
+if command -v tclsh >/dev/null 2>&1; then
+    sw_harness="$TMP_ROOT/sw_harness.tcl"
+    cat > "$sw_harness" <<'EOF'
+proc module-whatis {args} {}
+proc module {args} {}
+proc prepend-path {var val} {}
+proc setenv {var val} { puts "SETENV $var=$val" }
+source [lindex $argv 0]
+EOF
+    for spec in "cadence/spectre/23.1:CADENCE_HOME" \
+                "synopsys/vcs/2024.09:SYNOPSYS_HOME" \
+                "synopsys/verdi/2024.09:SYNOPSYS_HOME" \
+                "cadence/virtuoso/ICADVM20.1:CADENCE_HOME"; do
+        _mod=${spec%%:*}
+        _var=${spec##*:}
+        _out=$(EDA_SOFTWARE_ROOT=/opt/sw tclsh "$sw_harness" "$ROOT/modulefiles/$_mod")
+        assert_contains "SETENV $_var=/opt/sw/" "$_out" "modulefile: $_mod software root override"
+        _out=$(EDA_ROOT=/custom/pfx env -u EDA_SOFTWARE_ROOT tclsh "$sw_harness" "$ROOT/modulefiles/$_mod")
+        assert_contains "SETENV $_var=/shared/cad/" "$_out" "modulefile: $_mod software root ignores EDA_ROOT"
+        _out=$(env -u EDA_ROOT -u EDA_SOFTWARE_ROOT tclsh "$sw_harness" "$ROOT/modulefiles/$_mod")
+        assert_contains "SETENV $_var=/shared/cad/" "$_out" "modulefile: $_mod software root fallback"
+    done
+else
+    echo "SKIP: tclsh not found (software modulefile checks)"
 fi
 
 # 23. install.sh 失败检测 / 整体替换 / site 骨架 / etc/lsf

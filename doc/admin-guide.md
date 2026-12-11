@@ -20,10 +20,10 @@
 └── tests/               # 自动化测试
 ```
 
-实际 EDA 软件安装在 `/shared/eda/software`：
+实际 EDA 软件安装在 `/shared/cad`（Cadence、Synopsys 及其他 EDA 软件共用根目录）：
 
 ```text
-/shared/eda/software/
+/shared/cad/
 ├── cadence/
 │   ├── spectre/23.1/
 │   └── ICADVM20.1/
@@ -32,11 +32,24 @@
     └── verdi/2024.09/
 ```
 
-`EDA_SOFTWARE_ROOT` 默认值为 `/shared/eda/software`，Modulefiles 中的 `CADENCE_HOME`、`SYNOPSYS_HOME` 与 `PATH` 均基于该变量。如需迁移软件目录，可在加载 Modulefile 前设置：
+`EDA_SOFTWARE_ROOT` 默认值为 `/shared/cad`，Modulefiles 中的 `CADENCE_HOME`、`SYNOPSYS_HOME` 与 `PATH` 均基于该变量。
+
+站点级迁移推荐写入 `site/env.sh`，它会在登录时由 `profile.d` 在 `module load` 之前 source：
 
 ```sh
-export EDA_SOFTWARE_ROOT=/shared/eda/software
+# /shared/eda/site/env.sh
+export EDA_SOFTWARE_ROOT=/opt/eda/software
 ```
+
+C Shell 对应 `site/env.csh`：
+
+```csh
+setenv EDA_SOFTWARE_ROOT /opt/eda/software
+```
+
+注意：这里请**直接赋值**，不要写 `${EDA_SOFTWARE_ROOT:-...}`。`profile.d` 已经先填入默认值，`:-` 分支不会生效。临时覆盖可在当前 shell 直接 `export`。
+
+软件 Modulefile 的回退为：`EDA_SOFTWARE_ROOT` → `/shared/cad`。
 
 ## 2. 部署步骤
 
@@ -497,7 +510,7 @@ chmod -R g+w,o-w /shared/eda/etc/eda.conf /shared/eda/etc/apps.d /shared/eda/sit
 - `etc/eda.conf` 和 `etc/apps.d/*.conf` 只允许 EDA 管理员组写入，普通用户只读。
 - `bin/`、`lib/`、`modulefiles/` 不要让普通用户写入，避免命令或模块被替换。
 - 如果由 EDA 管理员而非 root 维护，可把所有包属目录设为 `edaadmin:eda`，并保持组写权限仅限管理员组；普通用户组不要有写权限。
-- `/shared/eda/software` 是软件安装目录，普通用户只读、只执行。
+- `/shared/cad` 是软件安装目录，普通用户只读、只执行。
 - 日志目录属于用户工程目录，由项目所有者在 `/shared/workspace/<user>/.../logs` 下写入。
 - 对 `eda-run` 的 `--app`、队列和日志路径增加白名单校验后再用于生产。
 - 不要把 `/shared/eda/bin` 或 `modulefiles` 放在用户可写的路径中。

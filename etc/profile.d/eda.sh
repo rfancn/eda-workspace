@@ -6,7 +6,7 @@
 # EDA 根目录
 : "${EDA_ROOT:=/shared/eda}"
 : "${EDA_CONFIG:=$EDA_ROOT/etc/eda.conf}"
-: "${EDA_SOFTWARE_ROOT:=$EDA_ROOT/software}"
+: "${EDA_SOFTWARE_ROOT:=/shared/cad}"
 export EDA_ROOT EDA_CONFIG EDA_SOFTWARE_ROOT
 
 # EDA Modulefiles

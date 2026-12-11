@@ -24,7 +24,7 @@ if { ![info exists ::env(EDA_CONFIG)] } {
     setenv EDA_CONFIG $eda_root/etc/eda.conf
 }
 
+# 软件根目录：站点未指定时使用共享 EDA 软件目录（Cadence/Synopsys 共用）
 if { ![info exists ::env(EDA_SOFTWARE_ROOT)] } {
-    set eda_sw_default $eda_root/software
-    setenv EDA_SOFTWARE_ROOT $eda_sw_default
+    setenv EDA_SOFTWARE_ROOT /shared/cad
 }
