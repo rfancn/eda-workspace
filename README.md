@@ -8,7 +8,8 @@
 - POSIX Shell 实现，兼容 Bash、C Shell 和 ETX 会话
 - Modulefile 只负责软件环境，默认策略集中在 `etc/eda.conf` 和 `etc/apps.d`
 - 策略按提交命令名解析（`EDA_APP_COMMANDS`），`eda-run` / `eda-interactive --` 混载 module 不再误拦 GUI 或错用策略
-- 提交前预检命令与 LSF profile，提交后回显 jobid 和下一步引导
+- 提交前预检命令与 LSF profile，命令缺失时自动加载 `apps.d` 默认 module（用户已加载版本优先，`--module` 可覆盖）；`eda-apps` / `eda-info` 可查看默认 module 与加载状态
+- 提交后回显 jobid 和下一步引导
 - `--dry-run` 命令桥：输出引号安全、可直接复制执行的完整 bsub 命令
 - 命令参数安全转义，含空格/引号的参数不会被二次拆分
 - 提交审计：`$EDA_LOG_DIR/.eda-submit.log`（best-effort，不阻塞提交）
@@ -107,11 +108,17 @@ C Shell 对应 `source "$EDA_ROOT/etc/profile.d/eda.csh"` 和 `/opt/lsf/conf/csh
 ### 3. 用户使用
 
 ```sh
-module load cadence/spectre/23.1
+# 未加载软件时，eda-run 自动使用 apps.d 默认 module
 eda-run spectre input.scs
+
+# 指定本次使用的版本
+eda-run -m cadence/spectre/23.2 spectre input.scs
+
 eda-jobs
 eda-log 12345
 ```
+
+也可以先手动 `module load cadence/spectre/23.1`；已加载的版本优先于默认值。
 
 交互式资源：
 

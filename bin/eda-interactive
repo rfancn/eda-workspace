@@ -12,6 +12,7 @@ fi
 NCPU_OVERRIDE=""
 QUEUE_OVERRIDE=""
 APP_OVERRIDE=""
+MODULE_OVERRIDE=""
 
 usage() {
     cat <<EOF
@@ -25,6 +26,7 @@ Options:
   -n, --cpu N       CPU cores
   -q, --queue NAME  LSF queue
       --app NAME    LSF application profile
+  -m, --module NAME Load this module before starting
   -h, --help        Show help
 EOF
 }
@@ -43,6 +45,10 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || { usage >&2; exit 2; }
             [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             APP_OVERRIDE=$2; shift 2 ;;
+        -m|--module)
+            [ $# -ge 2 ] || { usage >&2; exit 2; }
+            [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
+            MODULE_OVERRIDE=$2; shift 2 ;;
         -h|--help)
             usage; exit 0 ;;
         --)
@@ -56,14 +62,9 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# 命令模式：命令存在性预检，策略跟命令走
+# 命令模式：策略跟命令走
 if [ $# -gt 0 ]; then
     [ -z "$1" ] && { usage >&2; exit 2; }
-    if ! command -v "$1" >/dev/null 2>&1; then
-        eda_error "Command not found in PATH: $1"
-        echo "Load the software module first, or use bsub -Is directly." >&2
-        exit 1
-    fi
     EDA_RESOLVED_APP=$(eda_resolve_app "$(basename "$1")")
     if [ -n "$EDA_RESOLVED_APP" ]; then
         EDA_APP=$EDA_RESOLVED_APP
@@ -75,6 +76,51 @@ if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
     eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
 . "$EDA_ROOT/lib/config.sh"
+
+# module 自动加载：命令模式按应用默认 module；shell 模式仅响应 --module
+MODULE_SELECTED=""
+MODULE_AUTO=0
+if [ -n "$MODULE_OVERRIDE" ]; then
+    eda_validate_module "$MODULE_OVERRIDE"
+    MODULE_SELECTED=$MODULE_OVERRIDE
+elif [ $# -gt 0 ] && ! command -v "$1" >/dev/null 2>&1 && [ -n "${EDA_DEFAULT_MODULE:-}" ]; then
+    eda_validate_module "$EDA_DEFAULT_MODULE"
+    MODULE_SELECTED=$EDA_DEFAULT_MODULE
+    MODULE_AUTO=1
+fi
+
+if [ -n "$MODULE_SELECTED" ]; then
+    if ! eda_load_module "$MODULE_SELECTED"; then
+        eda_die "Failed to load module '$MODULE_SELECTED' (app: ${EDA_RESOLVED_APP:-unknown})."
+    fi
+    if [ -n "${EDA_RESOLVED_APP:-}" ] && [ -n "${EDA_APP:-}" ] && [ "$EDA_APP" != "$EDA_RESOLVED_APP" ]; then
+        eda_die "Module '$MODULE_SELECTED' set EDA_APP=$EDA_APP, expected $EDA_RESOLVED_APP."
+    fi
+fi
+
+if [ $# -gt 0 ] && ! command -v "$1" >/dev/null 2>&1; then
+    eda_error "Command not found in PATH: $1"
+    if [ -n "$MODULE_SELECTED" ]; then
+        echo "Module '$MODULE_SELECTED' did not make '$1' available (not found or misconfigured)." >&2
+        echo "Check EDA_DEFAULT_MODULE in $EDA_ROOT/etc/apps.d/${EDA_RESOLVED_APP:-<app>}.conf or the --module value." >&2
+    else
+        echo "Load the software module first, or use bsub -Is directly." >&2
+        echo "  eda-interactive -m <vendor>/<app>/<version> -- <command>" >&2
+    fi
+    exit 1
+fi
+
+# 加载信息写 stderr，避免污染命令输出
+if [ -n "$MODULE_SELECTED" ]; then
+    if [ "$MODULE_AUTO" -eq 1 ]; then
+        echo "Module: $MODULE_SELECTED (auto-loaded)" >&2
+    else
+        echo "Module: $MODULE_SELECTED (selected)" >&2
+    fi
+fi
+if [ $# -gt 0 ]; then
+    echo "Command: $(command -v "$1")" >&2
+fi
 
 NCPU=${NCPU_OVERRIDE:-${EDA_INTERACTIVE_NCPU:-4}}
 eda_validate_cpu "$NCPU"

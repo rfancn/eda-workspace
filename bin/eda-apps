@@ -10,4 +10,32 @@ fi
 
 eda_require_module
 
+echo "EDA applications and default modules:"
+printf '  %-10s %-16s %-32s %s\n' "APP" "COMMANDS" "DEFAULT MODULE" "STATUS"
+for _conf in "$EDA_ROOT"/etc/apps.d/*.conf; do
+    [ -r "$_conf" ] || continue
+    _app=$(basename "$_conf" .conf)
+    _meta=$(
+        . "$_conf" >/dev/null 2>&1
+        printf '%s|%s|%s' "$_app" "${EDA_DEFAULT_MODULE:-}" "${EDA_APP_COMMANDS:-}"
+    )
+    _app=${_meta%%|*}
+    _rest=${_meta#*|}
+    _module=${_rest%%|*}
+    _commands=${_rest#*|}
+    _module=${_module:-"(none)"}
+    _first_cmd=${_commands%% *}
+    if [ "$_module" = "(none)" ]; then
+        _status="no default module"
+    elif [ -n "$_first_cmd" ] && command -v "$_first_cmd" >/dev/null 2>&1; then
+        _status=$(command -v "$_first_cmd")
+    else
+        _status="not in PATH (auto-load)"
+    fi
+    printf '  %-10s %-16s %-32s %s\n' "$_app" "$_commands" "$_module" "$_status"
+done
+echo
+echo "Current loaded modules: run 'eda-info' or 'module list'."
+echo
+echo "Available modules:"
 module avail cadence synopsys

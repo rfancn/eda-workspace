@@ -15,6 +15,7 @@ fi
 . "$EDA_ROOT/lib/config.sh"
 
 echo "EDA Application : ${EDA_APP:-Not loaded}"
+echo "Default Module  : ${EDA_DEFAULT_MODULE:-Not configured}"
 echo "LSF Profile     : ${EDA_LSF_APP:-Not configured}"
 echo "Default CPU     : ${EDA_DEFAULT_NCPU:-Not configured}"
 echo "Job Type        : ${EDA_JOB_TYPE:-Not configured}"

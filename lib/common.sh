@@ -48,6 +48,32 @@ eda_require_module() {
     command -v module >/dev/null 2>&1 || eda_die "Environment Modules is not initialized."
 }
 
+# 校验 module 名（拒绝空、-/. 开头、.. 片段和会破坏 shell 的字符）
+eda_validate_module() {
+    case "$1" in
+        ''|-*|.*|*..*|*[!A-Za-z0-9._/-]*)
+            eda_error "Invalid module name: $1"
+            exit 2
+            ;;
+    esac
+}
+
+# 在当前脚本进程加载 module；失败返回非 0，由调用方决定错误信息
+# 非登录 Shell 可能没有 MODULEPATH，先补入本包的 modulefiles（与 profile.d 一致）
+eda_load_module() {
+    eda_require_module
+    case ":${MODULEPATH:-}:" in
+        *":$EDA_ROOT/modulefiles:"*) ;;
+        *) MODULEPATH="$EDA_ROOT/modulefiles${MODULEPATH:+:$MODULEPATH}" ;;
+    esac
+    case ":${MODULEPATH:-}:" in
+        *":$EDA_ROOT/site/modulefiles:"*) ;;
+        *) MODULEPATH="$EDA_ROOT/site/modulefiles${MODULEPATH:+:$MODULEPATH}" ;;
+    esac
+    export MODULEPATH
+    module load "$1"
+}
+
 # 校验 Application Profile 名（拒绝 - 开头，与 JOB_NAME 规则一致）
 eda_validate_profile() {
     case "$1" in

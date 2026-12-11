@@ -250,9 +250,30 @@ eda-run -n 32 spectre input.scs
 | `EDA_DEFAULT_NCPU` | 默认批处理 CPU 数量 | 是，`eda-run` 使用 |
 | `EDA_INTERACTIVE_NCPU` | 交互式 CPU 数量（来自 `etc/eda.conf`） | 是，`eda-interactive` 使用 |
 | `EDA_APP_COMMANDS` | 命令名到应用的映射（空格分隔；命令名不得跨应用重复） | 是，`eda-run` / `eda-interactive` 命令模式用于解析策略 |
+| `EDA_DEFAULT_MODULE` | 命令不在 `PATH` 时自动加载的默认 module | 是，`eda-run` / `eda-interactive --` 命令模式 |
 | `EDA_JOB_TYPE` | `batch` 或 `gui` | 是，`gui` 时 `eda-run` / `eda-submit` 拒绝提交；`eda-interactive --` 命令模式同样拦截 |
 
 `EDA_APP_COMMANDS` 让策略跟随提交的命令名，而不是当前加载了哪个 module。对 `eda-run` 和 `eda-interactive --` 命令模式，不同 module 混载是合法的，不会再因 `EDA_APP` 而误拦 GUI 或错用策略；`--app` 只覆盖 profile，不改变命令解析结果。`eda-submit` 没有命令名可解析，仍使用当前 module 的 `EDA_APP` 上下文。
+
+### module 自动加载
+
+`eda-run` 和 `eda-interactive --` 命令模式支持自动加载：
+
+- 命令已在 `PATH`：直接提交，尊重用户当前加载的 module。
+- 命令缺失：加载 `etc/apps.d/<app>.conf` 的 `EDA_DEFAULT_MODULE`；`-m/--module` 显式指定时总是加载并优先。
+- 加载后再次 `command -v` 校验；module 加载失败、命令仍缺失、或 modulefile 设置的 `EDA_APP` 与命令解析出的应用不一致时，拒绝提交。
+- 提交与 `--dry-run` 输出 `Module` / `Command`（绝对路径），便于确认实际执行版本。
+- 非登录 Shell 没有 `MODULEPATH` 时，wrapper 会自动补入 `$EDA_ROOT/site/modulefiles` 和 `$EDA_ROOT/modulefiles`，与 `profile.d` 的顺序一致。
+- `eda-apps` 列出每个应用的默认 module 与命令是否已在 `PATH`；`eda-info` / `eda-resources` 显示当前应用的默认 module。
+
+默认值随仓库提供（与内置 Modulefile 版本一致）：
+
+```sh
+# etc/apps.d/spectre.conf
+EDA_DEFAULT_MODULE=${EDA_DEFAULT_MODULE:-cadence/spectre/23.1}
+```
+
+站点升级软件版本时同步修改这一行；用户环境变量可临时覆盖，或使用 `--module` 只影响一次提交。`eda-submit` 和 `eda-interactive` 无 `--` 的 Shell 模式不自动加载（没有命令名可推断应用）；Shell 模式仅支持 `-m/--module` 设置启动环境。
 
 `eda-top` 的 `MEM_REQ` 是 LSF 报告的内存请求值，不是实际使用量；其每槽/整作业语义取决于 `RESOURCE_RESERVE_PER_SLOT`。
 
@@ -412,7 +433,7 @@ bapp -l spectre
 
 - `mem=2000` 只是示例，实际语义取决于 `RESOURCE_RESERVE_PER_SLOT`、资源单位和队列配置。
 - `-app` 不会自动分配 CPU，CPU 数量仍需通过 `-n` 或集群默认策略控制。
-- `eda-run` / `eda-interactive` 不直接接受 `-m/--mem`；内存需求统一由 Application Profile 的 `RES_REQ` 和队列策略管理。
+- `eda-run` / `eda-interactive` 不直接接受内存参数（`-m/--module` 用于 module，不是内存）；内存需求统一由 Application Profile 的 `RES_REQ` 和队列策略管理。
 - `eda-run` 在非 dry-run 提交前会检查 profile 是否已定义（`bapp` 可用时）；未定义时提示管理员按本节部署，或重新运行 `install.sh`（默认接入）。
 
 ### 5.4 eda-top 的资源字段

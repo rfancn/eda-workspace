@@ -16,6 +16,8 @@
 - `site/` 站点定制层：`env.sh|csh` 全局环境 + `site/modulefiles` 同名遮蔽/扩展
 - `etc/lsf/lsb.applications.eda` 内置 6 个 LSF profile；`install.sh` 默认幂等接入 `#INCLUDE`，也可 `install.sh lsf-apps` 单独执行
 - `install.sh` 默认生成含 LSF 初始化的 `/etc/profile.d/eda.sh|csh`：提示输入 `EDA_ROOT` / `LSF_ROOT`，旧 `lsf.sh|csh` 备份停用；新增 `full|package|profile|lsf-apps` 子命令和 `--eda-root`、`--lsf-root`
+- `eda-run` / `eda-interactive` 支持 module 自动加载：命令不在 `PATH` 时使用 `apps.d` 的 `EDA_DEFAULT_MODULE`；`--module` 显式覆盖，加载失败或应用不匹配时不提交
+- `eda-apps` 显示每个应用的默认 module 与当前命令状态；`eda-info` / `eda-resources` 显示当前应用的默认 module
 - `eda-resources` 内存显示改读 `bapp -l` 运行时值
 
 ### Changed

@@ -15,6 +15,7 @@ QUEUE=""
 JOB_NAME=""
 LOG_OVERRIDE=""
 APP_OVERRIDE=""
+MODULE_OVERRIDE=""
 DRY_RUN=0
 
 usage() {
@@ -28,13 +29,14 @@ Options:
   -J, --name NAME   Job name
   -o, --log DIR     Log directory
       --app NAME    LSF application profile
+  -m, --module NAME Load this module for the submission
       --dry-run     Print copy-pasteable bsub command
   -h, --help        Show help
 
 Examples:
   eda-run spectre input.scs
   eda-run -n 16 spectre input.scs
-  eda-run -J test01 spectre input.scs
+  eda-run -m cadence/spectre/23.1 spectre input.scs
 EOF
 }
 
@@ -60,6 +62,10 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || { usage; exit 2; }
             [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             APP_OVERRIDE=$2; shift 2 ;;
+        -m|--module)
+            [ $# -ge 2 ] || { usage; exit 2; }
+            [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
+            MODULE_OVERRIDE=$2; shift 2 ;;
         --dry-run)
             DRY_RUN=1; shift ;;
         -h|--help)
@@ -83,16 +89,6 @@ if [ -z "$1" ]; then
     exit 2
 fi
 
-# 命令预检：bsub 继承提交环境，本地 PATH 没有的命令在节点上也会失败
-if ! command -v "$1" >/dev/null 2>&1; then
-    eda_error "Command not found in PATH: $1"
-    echo "Did you forget to load the software module? Try:" >&2
-    echo "  eda-apps    # list available software" >&2
-    echo "  module load <vendor>/<app>/<version>" >&2
-    echo "If the command only exists on compute nodes, use bsub directly." >&2
-    exit 1
-fi
-
 # 策略跟命令走：按命令名解析应用，解析不到回退 EDA_APP（module 上下文）
 EDA_RESOLVED_APP=$(eda_resolve_app "$(basename "$1")")
 if [ -n "$EDA_RESOLVED_APP" ]; then
@@ -104,6 +100,53 @@ if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
     eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
 . "$EDA_ROOT/lib/config.sh"
+
+# module 自动加载：--module 总是加载；否则仅在命令不在 PATH 时加载应用默认 module
+MODULE_SELECTED=""
+MODULE_AUTO=0
+if [ -n "$MODULE_OVERRIDE" ]; then
+    eda_validate_module "$MODULE_OVERRIDE"
+    MODULE_SELECTED=$MODULE_OVERRIDE
+elif ! command -v "$1" >/dev/null 2>&1 && [ -n "${EDA_DEFAULT_MODULE:-}" ]; then
+    eda_validate_module "$EDA_DEFAULT_MODULE"
+    MODULE_SELECTED=$EDA_DEFAULT_MODULE
+    MODULE_AUTO=1
+fi
+
+if [ -n "$MODULE_SELECTED" ]; then
+    if ! eda_load_module "$MODULE_SELECTED"; then
+        eda_die "Failed to load module '$MODULE_SELECTED' (app: ${EDA_RESOLVED_APP:-unknown})."
+    fi
+    # modulefile 应把 EDA_APP 设为命令解析出的应用；不一致说明默认 module 配错
+    if [ -n "$EDA_RESOLVED_APP" ] && [ -n "${EDA_APP:-}" ] && [ "$EDA_APP" != "$EDA_RESOLVED_APP" ]; then
+        eda_die "Module '$MODULE_SELECTED' set EDA_APP=$EDA_APP, expected $EDA_RESOLVED_APP."
+    fi
+fi
+
+if ! command -v "$1" >/dev/null 2>&1; then
+    eda_error "Command not found in PATH: $1"
+    if [ -n "$MODULE_SELECTED" ]; then
+        echo "Module '$MODULE_SELECTED' did not make '$1' available (not found or misconfigured)." >&2
+        echo "Check EDA_DEFAULT_MODULE in $EDA_ROOT/etc/apps.d/${EDA_RESOLVED_APP:-<app>}.conf or the --module value." >&2
+    else
+        echo "Did you forget to load the software module? Try:" >&2
+        echo "  eda-apps    # list available software" >&2
+        echo "  module load <vendor>/<app>/<version>" >&2
+        echo "  eda-run --module <vendor>/<app>/<version> ..." >&2
+        echo "If the command only exists on compute nodes, use bsub directly." >&2
+    fi
+    exit 1
+fi
+COMMAND_PATH=$(command -v "$1")
+
+MODULE_DISPLAY=""
+if [ -n "$MODULE_SELECTED" ]; then
+    if [ "$MODULE_AUTO" -eq 1 ]; then
+        MODULE_DISPLAY="$MODULE_SELECTED (auto-loaded)"
+    else
+        MODULE_DISPLAY="$MODULE_SELECTED (selected)"
+    fi
+fi
 
 APP=${APP_OVERRIDE:-${EDA_LSF_APP:-generic}}
 NCPU=${NCPU_OVERRIDE:-${EDA_DEFAULT_NCPU:-4}}
@@ -164,6 +207,10 @@ if [ "$DRY_RUN" -eq 1 ]; then
     printf '%s\n' "LSF Application : $APP"
     printf '%s\n' "Queue           : ${QUEUE:-Profile default}"
     printf '%s\n' "CPU             : $NCPU"
+    if [ -n "$MODULE_DISPLAY" ]; then
+        printf '%s\n' "Module          : $MODULE_DISPLAY"
+    fi
+    printf '%s\n' "Command         : $COMMAND_PATH"
     printf '%s\n' "Working dir     : ${PWD:-$(pwd)}"
     printf '%s\n' "Log directory   : $LOG_DIR"
     printf '\n'
@@ -181,6 +228,10 @@ fi
 
 echo "Submitting EDA job..."
 echo "Application: $APP"
+if [ -n "$MODULE_DISPLAY" ]; then
+    echo "Module: $MODULE_DISPLAY"
+fi
+echo "Command: $COMMAND_PATH"
 echo "CPU: $NCPU"
 
 eda_run_bsub "$LOG_DIR" "$APP" "$NCPU" "$QUEUE" "$CMD_QUOTED" "${PWD:-$(pwd)}" bsub "$@" "$CMD_QUOTED"

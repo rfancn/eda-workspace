@@ -18,13 +18,15 @@ command -v bsub
 module load cadence/spectre/23.1
 ```
 
+也可以不手动加载：`eda-run` / `eda-interactive --` 发现命令不在 `PATH` 时，会自动加载 `etc/apps.d/<app>.conf` 里的 `EDA_DEFAULT_MODULE`。已手动加载的版本优先；需要指定其他版本时用 `--module`。
+
 确认当前 EDA 环境：
 
 ```sh
 eda-info
 ```
 
-`eda-info` 会显示当前 EDA 应用、LSF Application Profile、默认 CPU、内存策略指针、日志目录，以及 LSF 和 Module 的加载状态。
+`eda-info` 会显示当前 EDA 应用、该应用的默认 module、LSF Application Profile、默认 CPU、内存策略指针、日志目录，以及 LSF 和 Module 的加载状态。
 
 ## 2. 命令一览
 
@@ -40,15 +42,15 @@ eda-info
 | `eda-history` | 查看历史作业 | `bhist` |
 | `eda-queue` | 查看可用队列 | `bqueues` |
 | `eda-hosts` | 查看计算节点 | `bhosts` |
-| `eda-info` | 查看当前 EDA 环境 | 自定义 |
+| `eda-info` | 查看当前 EDA 环境（含默认 module） | 自定义 |
 | `eda-help` | 查看使用帮助 | 自定义 |
 
 ### 2.2 扩展命令
 
 | 命令 | 功能 |
 | --- | --- |
-| `eda-resources` | 查看 CPU、内存等资源策略 |
-| `eda-apps` | 查看可用 EDA 软件 |
+| `eda-resources` | 查看 CPU、内存等资源策略（含默认 module） |
+| `eda-apps` | 查看可用 EDA 软件、默认 module 与当前加载状态 |
 | `eda-top` | 实时查看作业资源使用情况 |
 | `eda-submit` | 提交自定义作业脚本 |
 
@@ -65,6 +67,7 @@ eda-run [options] command [arguments...]
 | `-J, --name` | 作业名称 | 自动识别 |
 | `-o, --log` | 日志目录 | `EDA_LOG_DIR`（默认 `logs`） |
 | `--app` | 指定应用 Profile | `etc/apps.d` 中的默认值 |
+| `-m, --module` | 本次提交使用的 module（总是加载） | 命令缺失时用 `EDA_DEFAULT_MODULE` |
 | `--dry-run` | 只显示提交命令 | 关闭 |
 | `-h, --help` | 帮助 | — |
 
@@ -88,7 +91,7 @@ eda-run --dry-run -n 16 spectre input.scs
 常用示例：
 
 ```sh
-# 使用默认资源提交 Spectre 仿真
+# 使用默认资源提交 Spectre 仿真（未加载时自动使用 apps.d 默认 module）
 eda-run spectre input.scs
 
 # 增加 CPU 数量
@@ -97,7 +100,10 @@ eda-run -n 16 spectre input.scs
 # 指定有意义的作业名称
 eda-run -J chip_top_corner_ss spectre input.scs
 
-# 只检查最终的 bsub 参数，不实际提交
+# 本次使用指定版本的 module
+eda-run -m cadence/spectre/23.2 spectre input.scs
+
+# 只检查最终的 bsub 参数，不实际提交（同时显示 Module 与 Command 路径）
 eda-run --dry-run spectre input.scs
 ```
 
@@ -108,12 +114,13 @@ eda-run --dry-run spectre input.scs
 - 未指定作业名时，使用命令的 basename 作为作业名。
 - 默认 CPU、LSF Profile、日志目录等来自 `etc/eda.conf` 和 `etc/apps.d`，修改后对下一次命令生效，不需要重新 `module load`。
 - 策略按提交的命令名解析（`etc/apps.d/*.conf` 中的 `EDA_APP_COMMANDS`），例如 `spectre`、`vcs`、`simv`、`verdi`、`virtuoso`。解析不到时回退到当前 module 的 `EDA_APP`，再回退到 `generic`。对 `eda-run` 和 `eda-interactive --` 命令模式，不同 module 混载不会再误拦或错用策略。
-- 提交前会预检（`bapp` 可用时）：命令不在 `PATH` 中，或 LSF Application Profile 未定义时，当场报错并给出 `module load` / 管理员部署提示，不会把错误留到计算节点。`--dry-run` 仅跳过 profile 预检（无需 `bapp`）；命令仍须在本机 `PATH` 中且 `bsub` 可用（无 `bsub` 时返回 1）。
+- 命令不在 `PATH` 时，`eda-run` / `eda-interactive --` 会先尝试加载应用的 `EDA_DEFAULT_MODULE`；加载后再次校验命令，失败则不提交。用户已加载的版本优先；`--module` 指定时总是加载。
+- 提交前会预检（`bapp` 可用时）：命令仍不可用，或 LSF Application Profile 未定义时，当场报错并给出 `module load` / `--module` / 管理员部署提示，不会把错误留到计算节点。`--dry-run` 仅跳过 profile 预检（无需 `bapp`）；仍会在 wrapper 子进程内加载 module 以便显示真实 `Command` 路径。
 - 提交成功且从 bsub 输出中提取到 jobid 时，回显 `Next steps`（`eda-log -f` / `eda-top` / `eda-cancel`），退出码透传。LSF 的 `-o`/`-e` 日志在作业结束后才拷回共享目录；作业运行中请用 `eda-log -f`（底层 `bpeek`）查看实时输出。
 - `eda-run` / `eda-submit` 捕获 bsub 的 stdout 和 stderr 后统一回显到 **stdout**，`Next steps` 也在 stdout；脚本若解析 stdout 需知悉这一流语义。
 - 本期不支持作业数组；需要回归数组时请直接使用 `bsub -J "name[1-100]"`。
 - Virtuoso、Verdi 等 GUI 应用（`EDA_JOB_TYPE=gui`）不能通过 `eda-run` / `eda-submit` 提交；请使用 ETX 会话。确需批处理时，可显式设置 `EDA_JOB_TYPE=batch` 覆盖。
-- `eda-run` 不提供 `-m/--mem` 参数。内存需求由 LSF Application Profile 的 `RES_REQ` 统一管理；如需一次性调整，请直接使用 `bsub -R "rusage[mem=...]"` 或联系管理员增加 Profile。
+- `eda-run` 不提供 `--mem` 参数（`-m` 是 `--module`，不是内存）。内存需求由 LSF Application Profile 的 `RES_REQ` 统一管理；如需一次性调整，请直接使用 `bsub -R "rusage[mem=...]"` 或联系管理员增加 Profile。
 
 ## 4. 交互式计算
 
@@ -126,6 +133,7 @@ eda-interactive [options]
 | `-n, --cpu` | CPU 数量 | `etc/eda.conf`（默认 2） |
 | `-q, --queue` | 队列 | `etc/eda.conf`（默认 `interactive`） |
 | `--app` | Application Profile | 命令模式：解析后应用的 `EDA_LSF_APP`（如 `simv`→`vcs`）；Shell 模式：`etc/eda.conf` 的交互默认（默认 `generic`） |
+| `-m, --module` | 启动前加载的 module | 命令模式：命令缺失时用 `EDA_DEFAULT_MODULE`；Shell 模式：默认不加载 |
 
 示例：
 
@@ -133,17 +141,20 @@ eda-interactive [options]
 eda-interactive
 eda-interactive -n 8
 
-# 申请资源后直接运行命令（命令模式）
+# 申请资源后直接运行命令（命令模式，未加载时自动使用默认 module）
 eda-interactive -n 8 -- ./simv +args
+
+# Shell 模式启动前加载指定 module
+eda-interactive -m cadence/spectre/23.1
 ```
 
-不带 `--` 时申请一个交互式 Shell；`--` 后的命令会在分配到的资源上执行，输出直接回到终端，退出码透传。命令模式同样做命令存在性预检、按命令名解析策略，并对 GUI 命令生效。
+不带 `--` 时申请一个交互式 Shell；`--` 后的命令会在分配到的资源上执行，输出直接回到终端，退出码透传。命令缺失时按命令名解析应用并自动加载默认 module；Shell 模式没有命令可推断应用，只在显式 `-m/--module` 时加载。
 
 直接跟位置参数而不使用 `--` 会报 `Unexpected argument` 并提示改用 `--`。
 
 `eda-interactive` 只是申请交互式资源，不等于 ETX 图形桌面。Virtuoso、Verdi 等 GUI 应用应继续通过 ETX 会话机制启动。交互式作业不写提交审计，也不回显 `Next steps`。
 
-`eda-interactive` 不提供 `-m/--mem` 参数。交互式作业的内存需求由 LSF Application Profile 和交互式队列策略管理。
+`eda-interactive` 不提供 `--mem` 参数（`-m` 是 `--module`，不是内存）。交互式作业的内存需求由 LSF Application Profile 和交互式队列策略管理。
 
 ## 5. 查看与管理作业
 
@@ -270,24 +281,40 @@ eda-run -J chip_top_corner_ss spectre input.scs
 ## 7. 查看可用软件与资源
 
 ```sh
-# 查看 cadence / synopsys 可用版本
+# 查看默认 module、当前加载状态与 cadence / synopsys 可用版本
 eda-apps
 
 # 查看当前默认资源配置
 eda-resources
 ```
 
+`eda-apps` 示例输出：
+
+```text
+EDA applications and default modules:
+  APP        COMMANDS         DEFAULT MODULE                   STATUS
+  spectre    spectre          cadence/spectre/23.1             /shared/.../bin/spectre
+  vcs        vcs simv         synopsys/vcs/2024.09             not in PATH (auto-load)
+  ...
+
+Available modules:
+...
+```
+
+`STATUS` 显示当前应用命令在本机的路径；`not in PATH (auto-load)` 表示提交时会自动加载默认 module。已加载的 module 名称可用 `module list` 或 `eda-info` 查看。
+
 `eda-resources` 示例输出：
 
 ```text
 EDA Application : spectre
+Default Module  : cadence/spectre/23.1
 LSF Profile     : spectre
 Default CPU     : 8
 Job Type        : batch
 Memory Policy   : rusage[mem=2000] (live from bapp)
 ```
 
-`EDA Application` 来自 module 或用户环境的 `EDA_APP`；`LSF Profile` 与 `Job Type` 来自 `etc/apps.d` / `etc/eda.conf`；`Default CPU` 来自两层配置或脚本内置默认值。用户可以用环境变量或命令行参数覆盖。
+`EDA Application` 来自 module 或用户环境的 `EDA_APP`；`Default Module` 来自该应用的 `etc/apps.d` 配置；`LSF Profile` 与 `Job Type` 来自 `etc/apps.d` / `etc/eda.conf`；`Default CPU` 来自两层配置或脚本内置默认值。用户可以用环境变量或命令行参数覆盖。
 
 `Memory Policy` 直接读取 `bapp -l <profile>` 的 `RES_REQ` 实时值。LSF 未加载或 `bapp` 不可用时，显示 profile 指针（`Managed by LSF profile ...`），不会猜测默认内存；实际内存始终由 LSF Application Profile 管理。
 

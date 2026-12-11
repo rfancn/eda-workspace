@@ -101,6 +101,7 @@ assert_eq "|2||logs" "$(config_values '../etc/passwd')" "config: invalid app ign
 res_out=$(EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-resources")
 assert_contains "LSF Profile     : spectre" "$res_out" "eda-resources: spectre profile"
 assert_contains "Default CPU     : 8" "$res_out" "eda-resources: spectre cpu"
+assert_contains "Default Module  : cadence/spectre/23.1" "$res_out" "eda-resources: spectre default module"
 
 # 5. eda-run --dry-run（假 bsub）
 FAKEBIN="$TMP_ROOT/bin"
@@ -163,6 +164,9 @@ assert_contains "EDA_VERSION    : $version" "$info_out" "eda-info: version"
 assert_contains "EDA_CONFIG" "$info_out" "eda-info: config path"
 assert_contains "SOFTWARE_ROOT" "$info_out" "eda-info: software root"
 assert_contains "MEMORY_POLICY  : see bapp -l" "$info_out" "eda-info: memory policy pointer"
+assert_contains "DEFAULT_MODULE : Not configured" "$info_out" "eda-info: default module unset"
+info_app_out=$(EDA_ROOT="$ROOT" EDA_APP=spectre PATH=/usr/bin:/bin "$ROOT/bin/eda-info")
+assert_contains "DEFAULT_MODULE : cadence/spectre/23.1" "$info_app_out" "eda-info: default module per app"
 
 help_out=$("$ROOT/bin/eda-help")
 assert_contains "eda-resources" "$help_out" "eda-help: eda-resources"
@@ -928,6 +932,130 @@ assert_contains "INT_ARG4=<it's>" "$int_argv_out" "interactive: nasty args singl
 assert_contains 'INT_ARG5=<d"q>' "$int_argv_out" "interactive: nasty args double quote"
 assert_contains 'INT_ARG6=<a\cb>' "$int_argv_out" "interactive: nasty args backslash"
 assert_contains 'INT_ARG7=<$HOME>' "$int_argv_out" "interactive: nasty args dollar literal"
+
+# 19.1 module 自动加载：apps.d 默认 module、--module 覆盖、失败不提交
+AUTO_MODHOME="$TMP_ROOT/auto-modhome"
+AUTO_MODBIN="$TMP_ROOT/auto-modbin"
+AUTO_BIN="$TMP_ROOT/auto-bin"
+AUTO_PRELOAD="$TMP_ROOT/auto-preload"
+AUTO_CMD="$TMP_ROOT/auto-cmdpath"
+mkdir -p "$AUTO_MODHOME/init" "$AUTO_MODBIN" "$AUTO_BIN" "$AUTO_PRELOAD"
+printf '#!/bin/sh\nexit 0\n' > "$AUTO_MODBIN/spectre"
+printf '#!/bin/sh\nexit 0\n' > "$AUTO_PRELOAD/spectre"
+chmod +x "$AUTO_MODBIN/spectre" "$AUTO_PRELOAD/spectre"
+cat > "$AUTO_MODHOME/init/sh" <<EOF
+module() {
+    case "\$1" in
+        load)
+            case "\$2" in
+                cadence/spectre/23.1|fake/spectre)
+                    PATH="$AUTO_MODBIN:\$PATH"; export PATH
+                    EDA_APP=spectre; export EDA_APP
+                    ;;
+                fake/wrongapp)
+                    PATH="$AUTO_MODBIN:\$PATH"; export PATH
+                    EDA_APP=vcs; export EDA_APP
+                    ;;
+                fake/noop) : ;;
+                *)
+                    echo "module: '\$2' not found" >&2
+                    return 1
+                    ;;
+            esac
+            ;;
+        avail)
+            echo "FAKE_AVAIL: \$*"
+            ;;
+    esac
+}
+EOF
+cat > "$AUTO_BIN/bsub" <<EOF
+#!/bin/sh
+command -v spectre > "$AUTO_CMD" 2>/dev/null || echo NOT_FOUND > "$AUTO_CMD"
+echo "FAKE_BSUB: \$*"
+echo "Job <4242> is submitted to queue <normal>."
+EOF
+cat > "$AUTO_BIN/bapp" <<'EOF'
+#!/bin/sh
+if [ "$1" = "-l" ]; then
+    echo "Application Name: $2"
+    echo "RES_REQ: rusage[mem=2000]"
+    exit 0
+fi
+echo "No application profiles found."
+exit 0
+EOF
+chmod +x "$AUTO_BIN/bsub" "$AUTO_BIN/bapp"
+
+auto_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" --dry-run spectre input.scs 2>&1)
+assert_eq "0" "$?" "autoload: dry-run exit"
+assert_contains "cadence/spectre/23.1 (auto-loaded)" "$auto_out" "autoload: apps.d default module"
+assert_contains "$AUTO_MODBIN/spectre" "$auto_out" "autoload: resolved command path"
+
+rm -f "$AUTO_CMD"
+auto_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" spectre input.scs 2>&1)
+assert_eq "0" "$?" "autoload: submit exit"
+assert_contains "Module: cadence/spectre/23.1 (auto-loaded)" "$auto_out" "autoload: submit module line"
+assert_eq "$AUTO_MODBIN/spectre" "$(cat "$AUTO_CMD" 2>/dev/null)" "autoload: bsub inherits module PATH"
+
+auto_out=$(env -i PATH="$AUTO_PRELOAD:$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" --dry-run spectre input.scs 2>&1)
+assert_eq "0" "$?" "autoload: preloaded exit"
+assert_contains "$AUTO_PRELOAD/spectre" "$auto_out" "autoload: user module wins"
+case "$auto_out" in
+    *"(auto-loaded)"*|*"(selected)"*) fail "autoload: user module not overridden" ;;
+    *) pass "autoload: user module not overridden" ;;
+esac
+
+auto_out=$(env -i PATH="$AUTO_PRELOAD:$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" --dry-run --module cadence/spectre/23.1 spectre input.scs 2>&1)
+assert_eq "0" "$?" "autoload: --module exit"
+assert_contains "(selected)" "$auto_out" "autoload: --module selected"
+assert_contains "$AUTO_MODBIN/spectre" "$auto_out" "autoload: --module prepends PATH"
+
+rm -f "$AUTO_CMD"
+auto_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" --module fake/bad spectre input.scs 2>&1)
+assert_eq "1" "$?" "autoload: bad module exit"
+assert_contains "Failed to load module" "$auto_out" "autoload: bad module message"
+if [ -e "$AUTO_CMD" ]; then fail "autoload: bad module not submitted"; else pass "autoload: bad module not submitted"; fi
+
+auto_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" --dry-run --module fake/noop spectre input.scs 2>&1)
+assert_eq "1" "$?" "autoload: command still missing exit"
+assert_contains "did not make" "$auto_out" "autoload: command still missing message"
+
+auto_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" --dry-run --module fake/wrongapp spectre input.scs 2>&1)
+assert_eq "1" "$?" "autoload: wrong app exit"
+assert_contains "set EDA_APP=vcs, expected spectre" "$auto_out" "autoload: wrong app message"
+
+auto_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" --dry-run --module '../x' spectre input.scs 2>&1)
+assert_eq "2" "$?" "autoload: invalid module exit"
+assert_contains "Invalid module name" "$auto_out" "autoload: invalid module message"
+
+rm -f "$AUTO_CMD"
+int_auto_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- spectre input.scs 2>&1)
+assert_eq "0" "$?" "autoload: interactive exit"
+assert_contains "Module: cadence/spectre/23.1 (auto-loaded)" "$int_auto_out" "autoload: interactive module line"
+assert_contains "Command: $AUTO_MODBIN/spectre" "$int_auto_out" "autoload: interactive command path"
+assert_contains "-app spectre" "$int_auto_out" "autoload: interactive app profile"
+assert_eq "$AUTO_MODBIN/spectre" "$(cat "$AUTO_CMD" 2>/dev/null)" "autoload: interactive bsub env"
+
+rm -f "$AUTO_CMD"
+int_shell_auto=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --module cadence/spectre/23.1 2>&1)
+assert_eq "0" "$?" "autoload: interactive shell --module exit"
+assert_contains "Module: cadence/spectre/23.1 (selected)" "$int_shell_auto" "autoload: interactive shell module line"
+assert_contains "-Is" "$int_shell_auto" "autoload: interactive shell -Is"
+assert_eq "$AUTO_MODBIN/spectre" "$(cat "$AUTO_CMD" 2>/dev/null)" "autoload: interactive shell bsub env"
+
+# eda-apps 显示默认 module 与当前命令状态（不解析 module list）
+APPS_BIN="$TMP_ROOT/apps-bin"
+mkdir -p "$APPS_BIN"
+printf '#!/bin/sh\nexit 0\n' > "$APPS_BIN/spectre"
+chmod +x "$APPS_BIN/spectre"
+apps_out=$(env -i PATH="$APPS_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-apps" 2>&1)
+assert_eq "0" "$?" "apps: exit"
+assert_contains "cadence/spectre/23.1" "$apps_out" "apps: spectre default module"
+assert_contains "$APPS_BIN/spectre" "$apps_out" "apps: loaded command path"
+assert_contains "synopsys/vcs/2024.09" "$apps_out" "apps: vcs default module"
+assert_contains "not in PATH (auto-load)" "$apps_out" "apps: unloaded app status"
+assert_contains "FAKE_AVAIL: avail cadence synopsys" "$apps_out" "apps: module avail still runs"
 
 # eda_run_bsub 审计 app 字段清洗：竖线/换行不得破坏 8 字段格式
 mkdir -p "$TMP_ROOT/appsan-logs"

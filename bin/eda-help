@@ -15,6 +15,7 @@ Environment:
 Job Submission:
   eda-run spectre input.scs
   eda-run -n 16 spectre input.scs
+  eda-run -m cadence/spectre/23.1 spectre input.scs
   eda-submit run_simulation.sh
 
 Interactive:
