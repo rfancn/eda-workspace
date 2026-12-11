@@ -4,13 +4,13 @@
 
 **Goal:** 按已批准规格 `docs/superpowers/specs/2026-12-10-eda-workspace-v1.2-design.md` 实现 v1.2：配置优先级修复、策略跟命令走、提交预检/反馈/审计、dry-run 命令桥、安全转义、site 站点层、LSF profile #INCLUDE 接入、内存显示改读运行时，以及 code-review 十项修复。
 
-**Architecture:** POSIX Shell 命令层（bin/）+ 公共函数库（lib/eda/common.sh）+ 策略配置（etc/）+ Environment Modules（modulefiles/ + site/modulefiles/）。强制力在 LSF，wrapper 只做便利层。所有改动 TDD：先在 tests/run.sh 写失败断言，再实现。
+**Architecture:** POSIX Shell 命令层（bin/）+ 公共函数库（lib/common.sh）+ 策略配置（etc/）+ Environment Modules（modulefiles/ + site/modulefiles/）。强制力在 LSF，wrapper 只做便利层。所有改动 TDD：先在 tests/run.sh 写失败断言，再实现。
 
 **Tech Stack:** POSIX sh、Tcl（modulefiles）、awk/sed、LSF 10.1（bsub/bapp）、Environment Modules 3.2/4.5。测试沿用 tests/run.sh 自有断言框架 + fake bsub/bapp 模式。
 
 **约定：**
 - 提交信息用 conventional commits（feat/fix/test/docs/chore），**不加任何署名行**（用户全局禁用 attribution）。
-- 每个任务结束跑 `sh tests/run.sh` 全量 + `shellcheck -S error bin/* lib/eda/*.sh etc/profile.d/eda.sh install.sh tests/run.sh`（shellcheck 缺失则跳过并说明）。
+- 每个任务结束跑 `sh tests/run.sh` 全量 + `shellcheck -S error bin/* lib/*.sh etc/profile.d/eda.sh install.sh tests/run.sh`（shellcheck 缺失则跳过并说明）。
 - 校验类错误 exit 2，环境/资源类错误 exit 1（与现状一致）。
 - 实测依据：`bapp -l <未定义>` 返回 **exit 0** 且输出 "No application profiles found."（2026-12-10 于 Rocky VM 核实），预检必须查输出内容。
 
@@ -20,7 +20,7 @@
 
 **Files:**
 - Modify: `tests/run.sh`（顶部加环境清理；新增第 13 节）
-- Modify: `lib/eda/config.sh`（对调 source 顺序）
+- Modify: `lib/config.sh`（对调 source 顺序）
 
 - [ ] **Step 1: 测试顶部加 EDA_* 环境清理**
 
@@ -57,7 +57,7 @@ prio_val() {
         EDA_APP=spectre
         export EDA_ROOT EDA_APP
         if [ $# -gt 0 ]; then export "$@"; fi
-        sh -c '. "$1/lib/eda/config.sh"; printf "%s|%s" "${EDA_LOG_DIR:-}" "${EDA_DEFAULT_NCPU:-}"' sh "$ROOT"
+        sh -c '. "$1/lib/config.sh"; printf "%s|%s" "${EDA_LOG_DIR:-}" "${EDA_DEFAULT_NCPU:-}"' sh "$ROOT"
     )
 }
 assert_eq "spectre-logs|8" "$(prio_val)" "priority: apps.d overrides eda.conf"
@@ -71,7 +71,7 @@ Expected: 「apps.d overrides eda.conf」FAIL（got `global-logs|2`）；用户 
 
 - [ ] **Step 4: 修复 config.sh（对调顺序）**
 
-`lib/eda/config.sh` 全文替换为：
+`lib/config.sh` 全文替换为：
 
 ```sh
 #!/bin/sh
@@ -109,7 +109,7 @@ Expected: `Failed: 0`（原有 config 用例不受影响：eda.conf 未定义 NC
 - [ ] **Step 6: Commit**
 
 ```bash
-git add tests/run.sh lib/eda/config.sh
+git add tests/run.sh lib/config.sh
 git commit -m "fix: 配置优先级改为 apps.d 覆盖 eda.conf，测试清理 EDA_* 环境泄漏"
 ```
 
@@ -118,7 +118,7 @@ git commit -m "fix: 配置优先级改为 apps.d 覆盖 eda.conf，测试清理 
 ### Task 2: common.sh 基础函数（REVIEW-7/8 + A3 转义）
 
 **Files:**
-- Modify: `lib/eda/common.sh`
+- Modify: `lib/common.sh`
 - Modify: `tests/run.sh`（新增第 14 节）
 
 - [ ] **Step 1: 写失败测试**
@@ -128,7 +128,7 @@ git commit -m "fix: 配置优先级改为 apps.d 覆盖 eda.conf，测试清理 
 ```sh
 # 14. common.sh 基础函数
 common_out=$(EDA_ROOT="$ROOT" sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     printf "%s\n" "$(eda_quote "a b")"
     printf "%s\n" "$(eda_quote "it'\''s")"
     printf "%s\n" "$(eda_quote "\$HOME")"
@@ -156,7 +156,7 @@ Expected: FAIL（eda_quote 不存在；缺库时现输出误导性的 Invalid JO
 
 - [ ] **Step 3: 扩充 common.sh**
 
-在 `lib/eda/common.sh` 末尾追加（保留原有函数；`eda_validate_cpu` 整体替换为下面的 exit 2 版本）：
+在 `lib/common.sh` 末尾追加（保留原有函数；`eda_validate_cpu` 整体替换为下面的 exit 2 版本）：
 
 ```sh
 # 校验 CPU 数量必须为正整数（校验类错误 exit 2）
@@ -216,8 +216,8 @@ eda_prepare_logdir() {
 
 ```sh
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
-if [ -r "$EDA_ROOT/lib/eda/common.sh" ]; then
-    . "$EDA_ROOT/lib/eda/common.sh"
+if [ -r "$EDA_ROOT/lib/common.sh" ]; then
+    . "$EDA_ROOT/lib/common.sh"
 fi
 ```
 
@@ -225,33 +225,33 @@ fi
 
 ```sh
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
-if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
-    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/eda/common.sh not found" >&2
+if [ ! -r "$EDA_ROOT/lib/common.sh" ]; then
+    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/common.sh not found" >&2
     exit 1
 fi
-. "$EDA_ROOT/lib/eda/common.sh"
+. "$EDA_ROOT/lib/common.sh"
 ```
 
 对 source config.sh 的脚本（eda-run/eda-submit/eda-interactive/eda-resources/eda-info），config.sh 加载块同样改为：
 
 ```sh
-if [ ! -r "$EDA_ROOT/lib/eda/config.sh" ]; then
-    eda_die "Incomplete installation: $EDA_ROOT/lib/eda/config.sh not found"
+if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
+    eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
-. "$EDA_ROOT/lib/eda/config.sh"
+. "$EDA_ROOT/lib/config.sh"
 ```
 
 （eda-run/eda-interactive 的 config 加载位置在 Task 4/7 重构时移动，此处先就地改。）
 
 - [ ] **Step 5: 全量测试 + shellcheck**
 
-Run: `sh tests/run.sh && shellcheck -S error bin/* lib/eda/*.sh etc/profile.d/eda.sh install.sh tests/run.sh`
+Run: `sh tests/run.sh && shellcheck -S error bin/* lib/*.sh etc/profile.d/eda.sh install.sh tests/run.sh`
 Expected: Failed: 0；shellcheck 无输出。
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add lib/eda/common.sh bin/ tests/run.sh
+git add lib/common.sh bin/ tests/run.sh
 git commit -m "feat: common.sh 增加转义/校验/保护公共函数，缺库明确报错"
 ```
 
@@ -261,7 +261,7 @@ git commit -m "feat: common.sh 增加转义/校验/保护公共函数，缺库�
 
 **Files:**
 - Modify: `etc/apps.d/spectre.conf` `etc/apps.d/vcs.conf` `etc/apps.d/verdi.conf` `etc/apps.d/virtuoso.conf`
-- Modify: `lib/eda/common.sh`（eda_resolve_app + 加固）
+- Modify: `lib/common.sh`（eda_resolve_app + 加固）
 - Modify: `bin/eda-jobtop`（加载块移至脚本顶部）
 - Modify: `tests/run.sh`（第 15 节）
 
@@ -270,7 +270,7 @@ git commit -m "feat: common.sh 增加转义/校验/保护公共函数，缺库�
 ```sh
 # 15. 命令名 → 应用策略映射
 resolve_out=$(EDA_ROOT="$ROOT" sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     printf "%s\n" "$(eda_resolve_app vcs)"
     printf "%s\n" "$(eda_resolve_app simv)"
     printf "%s\n" "$(eda_resolve_app spectre)"
@@ -285,10 +285,10 @@ verdi
 
 # vcs+verdi 混载上下文：EDA_APP=verdi 时按命令仍解析出 vcs
 mixed_out=$(EDA_ROOT="$ROOT" EDA_APP=verdi sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     r=$(eda_resolve_app vcs)
     [ -n "$r" ] && EDA_APP=$r
-    . "$EDA_ROOT/lib/eda/config.sh"
+    . "$EDA_ROOT/lib/config.sh"
     printf "%s|%s" "$EDA_APP" "${EDA_JOB_TYPE:-}"
 ')
 assert_eq "vcs|batch" "$mixed_out" "resolve: vcs job under verdi context"
@@ -375,14 +375,14 @@ eda_validate_queue() {
 
 5c. `bin/eda-jobtop`：把 EDA_ROOT + common.sh 必需加载块从参数解析之后移到脚本顶部（shebang/头注释之后、INTERVAL= 之前），内容不变。
 
-5d. `lib/eda/common.sh` 文件末尾补换行。
+5d. `lib/common.sh` 文件末尾补换行。
 
 5e. tests/run.sh 第 15 节追加加固断言：
 
 ```sh
 # 转义保真：内嵌/末尾换行
 nl_out=$(EDA_ROOT="$ROOT" sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     q=$(eda_quote "a
 b")
     eval "set -- $q"
@@ -393,9 +393,9 @@ b" ] && printf " preserved"
 assert_contains "argc=1 preserved" "$nl_out" "quote: embedded newline preserved"
 
 # 校验器拒绝 - 开头
-EDA_ROOT="$ROOT" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_validate_profile "-J"' >/dev/null 2>&1
+EDA_ROOT="$ROOT" sh -c '. "$EDA_ROOT/lib/common.sh"; eda_validate_profile "-J"' >/dev/null 2>&1
 assert_eq "2" "$?" "validate: profile leading dash rejected"
-EDA_ROOT="$ROOT" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_validate_queue "-q"' >/dev/null 2>&1
+EDA_ROOT="$ROOT" sh -c '. "$EDA_ROOT/lib/common.sh"; eda_validate_queue "-q"' >/dev/null 2>&1
 assert_eq "2" "$?" "validate: queue leading dash rejected"
 
 # 缺库回归保护：全部命令（eda-help 除外），含 jobtop 带非法参数场景
@@ -424,7 +424,7 @@ Expected: Failed: 0。
 - [ ] **Step 7: Commit**
 
 ```bash
-git add etc/apps.d/ lib/eda/common.sh bin/eda-jobtop tests/run.sh
+git add etc/apps.d/ lib/common.sh bin/eda-jobtop tests/run.sh
 git commit -m "feat: 应用策略按命令名解析（EDA_APP_COMMANDS）；转义保真与校验加固"
 ```
 
@@ -434,7 +434,7 @@ git commit -m "feat: 应用策略按命令名解析（EDA_APP_COMMANDS）；转�
 
 **Files:**
 - Modify: `bin/eda-run`（整体重写）
-- Modify: `lib/eda/common.sh`（eda_require_profile）
+- Modify: `lib/common.sh`（eda_require_profile）
 - Modify: `tests/run.sh`（第 16 节 + 更新第 5 节既有断言）
 
 - [ ] **Step 1: 写失败测试（fake bapp + 新 dry-run 格式 + 预检）**
@@ -551,11 +551,11 @@ eda_require_profile() {
 # 兼容 Bash / C Shell 用户
 
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
-if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
-    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/eda/common.sh not found" >&2
+if [ ! -r "$EDA_ROOT/lib/common.sh" ]; then
+    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/common.sh not found" >&2
     exit 1
 fi
-. "$EDA_ROOT/lib/eda/common.sh"
+. "$EDA_ROOT/lib/common.sh"
 
 NCPU_OVERRIDE=""
 QUEUE=""
@@ -637,10 +637,10 @@ if [ -n "$EDA_RESOLVED_APP" ]; then
 fi
 
 # 读取站点策略配置（必须在应用解析之后）
-if [ ! -r "$EDA_ROOT/lib/eda/config.sh" ]; then
-    eda_die "Incomplete installation: $EDA_ROOT/lib/eda/config.sh not found"
+if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
+    eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
-. "$EDA_ROOT/lib/eda/config.sh"
+. "$EDA_ROOT/lib/config.sh"
 
 APP=${APP_OVERRIDE:-${EDA_LSF_APP:-generic}}
 NCPU=${NCPU_OVERRIDE:-${EDA_DEFAULT_NCPU:-4}}
@@ -754,13 +754,13 @@ fi
 
 - [ ] **Step 5: 全量测试 + shellcheck**
 
-Run: `sh tests/run.sh && shellcheck -S error bin/eda-run lib/eda/common.sh tests/run.sh`
+Run: `sh tests/run.sh && shellcheck -S error bin/eda-run lib/common.sh tests/run.sh`
 Expected: Failed: 0。
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add bin/eda-run lib/eda/common.sh tests/run.sh
+git add bin/eda-run lib/common.sh tests/run.sh
 git commit -m "feat: eda-run 命令/profile 预检、安全转义与可复制 dry-run 命令桥"
 ```
 
@@ -769,7 +769,7 @@ git commit -m "feat: eda-run 命令/profile 预检、安全转义与可复制 dr
 ### Task 5: 提交反馈与审计（A1 + B5）
 
 **Files:**
-- Modify: `lib/eda/common.sh`（eda_run_bsub）
+- Modify: `lib/common.sh`（eda_run_bsub）
 - Modify: `bin/eda-run`（末尾 exec 替换）
 - Modify: `tests/run.sh`（第 17 节）
 
@@ -870,13 +870,13 @@ exit $?
 
 - [ ] **Step 5: 全量测试 + shellcheck**
 
-Run: `sh tests/run.sh && shellcheck -S error bin/eda-run lib/eda/common.sh tests/run.sh`
+Run: `sh tests/run.sh && shellcheck -S error bin/eda-run lib/common.sh tests/run.sh`
 Expected: Failed: 0。
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add lib/eda/common.sh bin/eda-run tests/run.sh
+git add lib/common.sh bin/eda-run tests/run.sh
 git commit -m "feat: 提交后回显 jobid 引导命令，追加 best-effort 提交审计"
 ```
 
@@ -886,7 +886,7 @@ git commit -m "feat: 提交后回显 jobid 引导命令，追加 best-effort 提
 
 **Files:**
 - Modify: `bin/eda-submit`（整体重写）
-- Modify: `lib/eda/common.sh`（eda_run_bsub 防御加固）
+- Modify: `lib/common.sh`（eda_run_bsub 防御加固）
 - Modify: `tests/run.sh`（第 18 节）
 
 - [ ] **Step 1: 写失败测试**
@@ -927,15 +927,15 @@ Expected: FAIL（-o/-J 各出现两次）。
 # 提交自定义作业脚本；用户透传的 bsub 选项优先于 wrapper 注入项
 
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
-if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
-    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/eda/common.sh not found" >&2
+if [ ! -r "$EDA_ROOT/lib/common.sh" ]; then
+    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/common.sh not found" >&2
     exit 1
 fi
-. "$EDA_ROOT/lib/eda/common.sh"
-if [ ! -r "$EDA_ROOT/lib/eda/config.sh" ]; then
-    eda_die "Incomplete installation: $EDA_ROOT/lib/eda/config.sh not found"
+. "$EDA_ROOT/lib/common.sh"
+if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
+    eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
-. "$EDA_ROOT/lib/eda/config.sh"
+. "$EDA_ROOT/lib/config.sh"
 
 APP=${EDA_LSF_APP:-generic}
 eda_validate_profile "$APP"
@@ -1027,13 +1027,13 @@ exit $?
 
 - [ ] **Step 4: 全量测试 + shellcheck**
 
-Run: `sh tests/run.sh && shellcheck -S error bin/eda-submit lib/eda/common.sh tests/run.sh`
+Run: `sh tests/run.sh && shellcheck -S error bin/eda-submit lib/common.sh tests/run.sh`
 Expected: Failed: 0（第 6 节既有 eda-submit 断言仍通过：无用户 -o/-J 时注入项照常）。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add bin/eda-submit lib/eda/common.sh tests/run.sh
+git add bin/eda-submit lib/common.sh tests/run.sh
 git commit -m "feat: eda-submit 用户透传选项优先；eda_run_bsub 防御加固"
 ```
 
@@ -1043,7 +1043,7 @@ git commit -m "feat: eda-submit 用户透传选项优先；eda_run_bsub 防御�
 
 **Files:**
 - Modify: `bin/eda-interactive`（整体重写）
-- Modify: `lib/eda/common.sh`（审计 app 字段清洗）
+- Modify: `lib/common.sh`（审计 app 字段清洗）
 - Modify: `tests/run.sh`（第 19 节）
 
 - [ ] **Step 1: 写失败测试**
@@ -1083,11 +1083,11 @@ Expected: FAIL（现版本拒绝 `--` 与位置参数）。
 # 申请交互式计算资源；-- 后可直接指定命令（命令模式）
 
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
-if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
-    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/eda/common.sh not found" >&2
+if [ ! -r "$EDA_ROOT/lib/common.sh" ]; then
+    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/common.sh not found" >&2
     exit 1
 fi
-. "$EDA_ROOT/lib/eda/common.sh"
+. "$EDA_ROOT/lib/common.sh"
 
 NCPU_OVERRIDE=""
 QUEUE_OVERRIDE=""
@@ -1137,10 +1137,10 @@ if [ $# -gt 0 ]; then
 fi
 
 # 读取站点策略配置（命令模式必须在应用解析之后）
-if [ ! -r "$EDA_ROOT/lib/eda/config.sh" ]; then
-    eda_die "Incomplete installation: $EDA_ROOT/lib/eda/config.sh not found"
+if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
+    eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
-. "$EDA_ROOT/lib/eda/config.sh"
+. "$EDA_ROOT/lib/config.sh"
 
 NCPU=${NCPU_OVERRIDE:-${EDA_INTERACTIVE_NCPU:-4}}
 eda_validate_cpu "$NCPU"
@@ -1188,13 +1188,13 @@ exec bsub \
 
 - [ ] **Step 4: 全量测试 + shellcheck**
 
-Run: `sh tests/run.sh && shellcheck -S error bin/eda-interactive lib/eda/common.sh tests/run.sh`
+Run: `sh tests/run.sh && shellcheck -S error bin/eda-interactive lib/common.sh tests/run.sh`
 Expected: Failed: 0。
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add bin/eda-interactive lib/eda/common.sh tests/run.sh
+git add bin/eda-interactive lib/common.sh tests/run.sh
 git commit -m "feat: eda-interactive 支持 -- 命令模式；审计 app 字段清洗"
 ```
 
@@ -1310,15 +1310,15 @@ Expected: FAIL。
 
 # 读取站点策略配置
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
-if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
-    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/eda/common.sh not found" >&2
+if [ ! -r "$EDA_ROOT/lib/common.sh" ]; then
+    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/common.sh not found" >&2
     exit 1
 fi
-. "$EDA_ROOT/lib/eda/common.sh"
-if [ ! -r "$EDA_ROOT/lib/eda/config.sh" ]; then
-    eda_die "Incomplete installation: $EDA_ROOT/lib/eda/config.sh not found"
+. "$EDA_ROOT/lib/common.sh"
+if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
+    eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
-. "$EDA_ROOT/lib/eda/config.sh"
+. "$EDA_ROOT/lib/config.sh"
 
 echo "EDA Application : ${EDA_APP:-Not loaded}"
 echo "LSF Profile     : ${EDA_LSF_APP:-Not configured}"
@@ -1796,7 +1796,7 @@ git commit -m "feat: install.sh --with-lsf-apps 幂等接入 LSF profile #INCLUD
 ### Task 13: 文档 + CHANGELOG + 版本号
 
 **Files:**
-- Modify: `doc/user-guide.md` `doc/admin-guide.md` `README.md` `CHANGELOG.md` `lib/eda/version`
+- Modify: `doc/user-guide.md` `doc/admin-guide.md` `README.md` `CHANGELOG.md` `lib/version`
 
 - [ ] **Step 1: user-guide 更新**
 
@@ -1880,7 +1880,7 @@ LSF profile #INCLUDE 接入、提交审计。配置优先级段落不变（修�
 
 - [ ] **Step 4: CHANGELOG + 版本**
 
-`lib/eda/version` 内容改为 `1.2.0`。CHANGELOG.md 顶部追加：
+`lib/version` 内容改为 `1.2.0`。CHANGELOG.md 顶部追加：
 
 ```markdown
 ## [1.2.0] - 2026-12-10
@@ -1919,13 +1919,13 @@ LSF profile #INCLUDE 接入、提交审计。配置优先级段落不变（修�
 
 - [ ] **Step 5: 全量验证**
 
-Run: `sh tests/run.sh && shellcheck -S error bin/* lib/eda/*.sh etc/profile.d/eda.sh install.sh tests/run.sh`
+Run: `sh tests/run.sh && shellcheck -S error bin/* lib/*.sh etc/profile.d/eda.sh install.sh tests/run.sh`
 Expected: Failed: 0；shellcheck 无输出。
 
 - [ ] **Step 6: Commit**
 
 ```bash
-git add doc/ README.md CHANGELOG.md lib/eda/version
+git add doc/ README.md CHANGELOG.md lib/version
 git commit -m "docs: v1.2 用户/管理员指南、CHANGELOG 与版本号"
 ```
 

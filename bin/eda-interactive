@@ -3,11 +3,11 @@
 # 申请交互式计算资源；-- 后可直接指定命令（命令模式）
 
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
-if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
-    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/eda/common.sh not found" >&2
+if [ ! -r "$EDA_ROOT/lib/common.sh" ]; then
+    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/common.sh not found" >&2
     exit 1
 fi
-. "$EDA_ROOT/lib/eda/common.sh"
+. "$EDA_ROOT/lib/common.sh"
 
 NCPU_OVERRIDE=""
 QUEUE_OVERRIDE=""
@@ -71,10 +71,10 @@ if [ $# -gt 0 ]; then
 fi
 
 # 读取站点策略配置（命令模式必须在应用解析之后）
-if [ ! -r "$EDA_ROOT/lib/eda/config.sh" ]; then
-    eda_die "Incomplete installation: $EDA_ROOT/lib/eda/config.sh not found"
+if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
+    eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
-. "$EDA_ROOT/lib/eda/config.sh"
+. "$EDA_ROOT/lib/config.sh"
 
 NCPU=${NCPU_OVERRIDE:-${EDA_INTERACTIVE_NCPU:-4}}
 eda_validate_cpu "$NCPU"

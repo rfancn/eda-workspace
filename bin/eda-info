@@ -2,24 +2,24 @@
 
 # 读取 EDA 公共函数（安装不完整时立即报错）
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
-if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
-    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/eda/common.sh not found" >&2
+if [ ! -r "$EDA_ROOT/lib/common.sh" ]; then
+    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/common.sh not found" >&2
     exit 1
 fi
-. "$EDA_ROOT/lib/eda/common.sh"
+. "$EDA_ROOT/lib/common.sh"
 
 # 读取站点策略配置
-if [ ! -r "$EDA_ROOT/lib/eda/config.sh" ]; then
-    eda_die "Incomplete installation: $EDA_ROOT/lib/eda/config.sh not found"
+if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
+    eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
-. "$EDA_ROOT/lib/eda/config.sh"
+. "$EDA_ROOT/lib/config.sh"
 
 echo "=================================="
 echo "EDA Environment"
 echo "=================================="
 
 echo "EDA_ROOT       : ${EDA_ROOT:-Not set}"
-EDA_VERSION=$(cat "$EDA_ROOT/lib/eda/version" 2>/dev/null)
+EDA_VERSION=$(cat "$EDA_ROOT/lib/version" 2>/dev/null)
 echo "EDA_VERSION    : ${EDA_VERSION:-unknown}"
 echo "EDA_CONFIG     : ${EDA_CONFIG:-Not set}"
 echo "SOFTWARE_ROOT  : ${EDA_SOFTWARE_ROOT:-Not set}"

@@ -4,11 +4,11 @@
 # 兼容 Bash / C Shell 用户
 
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
-if [ ! -r "$EDA_ROOT/lib/eda/common.sh" ]; then
-    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/eda/common.sh not found" >&2
+if [ ! -r "$EDA_ROOT/lib/common.sh" ]; then
+    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/common.sh not found" >&2
     exit 1
 fi
-. "$EDA_ROOT/lib/eda/common.sh"
+. "$EDA_ROOT/lib/common.sh"
 
 NCPU_OVERRIDE=""
 QUEUE=""
@@ -100,10 +100,10 @@ if [ -n "$EDA_RESOLVED_APP" ]; then
 fi
 
 # 读取站点策略配置（必须在应用解析之后）
-if [ ! -r "$EDA_ROOT/lib/eda/config.sh" ]; then
-    eda_die "Incomplete installation: $EDA_ROOT/lib/eda/config.sh not found"
+if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
+    eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
-. "$EDA_ROOT/lib/eda/config.sh"
+. "$EDA_ROOT/lib/config.sh"
 
 APP=${APP_OVERRIDE:-${EDA_LSF_APP:-generic}}
 NCPU=${NCPU_OVERRIDE:-${EDA_DEFAULT_NCPU:-4}}

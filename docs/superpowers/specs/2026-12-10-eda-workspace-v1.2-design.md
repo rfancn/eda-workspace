@@ -37,7 +37,7 @@
 
 ### 3.1 优先级修复（B1）
 
-`lib/eda/config.sh` 当前先 source `eda.conf` 再 source `apps.d/<app>.conf`，
+`lib/config.sh` 当前先 source `eda.conf` 再 source `apps.d/<app>.conf`，
 两层都用 `${VAR:-default}`，导致同名变量 eda.conf 永远压过 apps.d，与文档声明的
 `命令行 > 用户环境变量 > apps.d > eda.conf > 内置默认` 相反。
 
@@ -59,7 +59,7 @@
   - vcs.conf：`EDA_APP_COMMANDS="vcs simv"`
   - verdi.conf：`EDA_APP_COMMANDS="verdi"`
   - virtuoso.conf：`EDA_APP_COMMANDS="virtuoso"`
-- 新增辅助函数 `eda_resolve_app <command>`（放 `lib/eda/common.sh`）：
+- 新增辅助函数 `eda_resolve_app <command>`（放 `lib/common.sh`）：
   取命令 basename，在子 shell 中逐个 source apps.d 配置并匹配
   `EDA_APP_COMMANDS`，返回首个匹配的 app 名；无匹配返回空。
   约定：命令名不得跨应用重复（文档写明，测试断言）。
@@ -243,7 +243,7 @@ if { ![info exists ::env(SNPSLMD_LICENSE_FILE)] } {
 
 ### 6.2 公共库缺失明确报错（REVIEW-7）
 
-所有命令对 `lib/eda/common.sh`（及 config.sh）的加载从「可读才 source」
+所有命令对 `lib/common.sh`（及 config.sh）的加载从「可读才 source」
 改为「缺失即明确报错退出」：`Incomplete installation: <path> not found`。
 避免库缺失时出现 `eda_is_uint: not found` → `Invalid JOBID` 的误导链。
 
@@ -262,7 +262,7 @@ eda-run / eda-submit / eda-interactive 命令模式共用。
   桥接假设说明、`EDA_DEFAULT_NCPU`/`EDA_INTERACTIVE_NCPU` 变量表修正
   （REVIEW-6：interactive 实际读 `EDA_INTERACTIVE_NCPU`）。
 - README：特性与命令表同步。
-- CHANGELOG 增加 1.2.0；`lib/eda/version` 升为 1.2.0。
+- CHANGELOG 增加 1.2.0；`lib/version` 升为 1.2.0。
 
 ## 8. Review 修复清单（code-review 已确认，全部并入）
 

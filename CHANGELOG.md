@@ -14,7 +14,8 @@
 - `eda-interactive -- <cmd>` 命令模式，GUI 保护对命令生效
 - 提交审计：`$EDA_LOG_DIR/.eda-submit.log`（best-effort，不阻塞提交）
 - `site/` 站点定制层：`env.sh|csh` 全局环境 + `site/modulefiles` 同名遮蔽/扩展
-- `etc/lsf/lsb.applications.eda` 内置 6 个 LSF profile；`install.sh --with-lsf-apps` 幂等 `#INCLUDE` 接入
+- `etc/lsf/lsb.applications.eda` 内置 6 个 LSF profile；`install.sh` 默认幂等接入 `#INCLUDE`，也可 `install.sh lsf-apps` 单独执行
+- `install.sh` 默认生成含 LSF 初始化的 `/etc/profile.d/eda.sh|csh`：提示输入 `EDA_ROOT` / `LSF_ROOT`，旧 `lsf.sh|csh` 备份停用；新增 `full|package|profile|lsf-apps` 子命令和 `--eda-root`、`--lsf-root`
 - `eda-resources` 内存显示改读 `bapp -l` 运行时值
 
 ### Changed
@@ -25,9 +26,10 @@
 - `eda-log` 本地日志命中时跳过 bjobs 查询
 - install.sh：失败即报错退出、包属目录整体替换无残留、doc/tests 权限补全、site 骨架
 - install.sh：`--prefix` 必须为绝对路径并规范化（折叠重复斜杠、拒绝 `.`/`..` 分量），`rm -rf` 仅作用于包属子目录
-- `--with-lsf-apps` 安全加固：异路径 `#INCLUDE` 报错交人工处理，`mktemp` 临时文件防符号链接，备份保留目标权限与属主（新建 644）
+- LSF Application Profile 接入安全加固：异路径 `#INCLUDE` 报错交人工处理，`mktemp` 临时文件防符号链接，备份保留目标权限与属主（新建 644）
 - `eda/base` 尊重 `EDA_ROOT` 环境变量（`--prefix` 安装不再被破坏）
 - 公共库缺失明确报错；GUI/校验/日志目录逻辑收敛至 `common.sh`
+- 公共库目录扁平化：`lib/eda/*` → `lib/*`（`common.sh`、`config.sh`、`profile.sh`、`version`）
 
 ### Removed
 
@@ -37,13 +39,14 @@
 
 - 测试清理继承的 `EDA_*` 环境，开发者环境结果与 CI 一致
 - admin-guide 交互式 CPU 变量名错误（`EDA_INTERACTIVE_NCPU`）
+- `module` 是 shell 函数，脚本子进程不继承：`eda-apps` 在 `MODULESHOME` 可用时 source 官方 init 重建；`install.sh` 不再误报 module 未找到
 
 ## [1.1.0] - 2026-12-09
 
 ### Added
 
 - 新增策略配置层：`etc/eda.conf` 和 `etc/apps.d/*.conf`
-- 新增 `lib/eda/config.sh`，命令启动时读取站点和应用策略
+- 新增 `lib/config.sh`，命令启动时读取站点和应用策略
 - 新增 `etc/profile.d/eda.sh` 和 `eda.csh`，统一设置 `PATH`、`MODULEPATH` 和 EDA 环境变量
 - 新增 `eda-jobtop`，实时查看作业 CPU 和内存使用情况
 - 新增 `install.sh`，支持 `--prefix`、`--dry-run`、`--with-profile`、`--force`
@@ -61,7 +64,7 @@
 - `modulefiles/lsf/10.1` 重命名为 `modulefiles/eda/base`
 - 移除 Modulefile 中的 `module load lsf`，LSF 环境由站点登录环境初始化
 - `eda-submit` 使用与 `eda-run` 一致的日志路径
-- `eda-*` 统一 source `lib/eda/common.sh`
+- `eda-*` 统一 source `lib/common.sh`
 - `eda-info` 显示版本号
 
 ### Fixed

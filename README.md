@@ -13,8 +13,8 @@
 - 命令参数安全转义，含空格/引号的参数不会被二次拆分
 - 提交审计：`$EDA_LOG_DIR/.eda-submit.log`（best-effort，不阻塞提交）
 - `site/` 站点定制层：全局环境变量 + 同名 modulefile 遮蔽/扩展
-- 内置 6 个 LSF Application Profile，`install.sh --with-lsf-apps` 幂等接入 `#INCLUDE`
-- 支持 `/etc/profile.d` 全局初始化，用户不需要手动 `module use`
+- 内置 6 个 LSF Application Profile，`install.sh` 默认幂等接入 `#INCLUDE`（也可 `install.sh lsf-apps` 单独执行）
+- 默认生成 `/etc/profile.d` 登录脚本（含 LSF 初始化），用户不需要手动 `module use`（也可 `install.sh profile` 单独执行）
 - GUI 应用（Virtuoso、Verdi）默认阻止通过批处理提交
 - 内置安装脚本、测试和完整的用户/管理员文档
 
@@ -25,13 +25,13 @@
 - Environment Modules（Tcl Modules 或 Lmod）
 - POSIX Shell（`/bin/sh`）
 - EDA 软件安装在 `EDA_SOFTWARE_ROOT`，默认 `/shared/eda/software`
-- LSF 环境变量由站点的登录环境初始化，本项目不负责启动 LSF
+- LSF 环境由 `install.sh` 默认生成的登录脚本初始化，也可由站点登录环境自行初始化
 
 ## 目录结构
 
 ```text
 bin/                 # eda-* 命令
-lib/eda/             # 公共函数、配置读取、版本
+lib/                 # 公共函数、配置读取、版本
 etc/
 ├── eda.conf         # 全局默认策略
 ├── apps.d/          # 各应用默认策略
@@ -49,13 +49,25 @@ install.sh           # 安装脚本
 ### 1. 安装
 
 ```sh
-sudo ./install.sh --prefix /shared/eda --with-profile
+sudo ./install.sh --prefix /shared/eda
 ```
 
-需要把内置 LSF Application Profile 接入集群时，追加 `--with-lsf-apps`（需要 LSF conf 写权限，接入后由 LSF 管理员执行 `badmin reconfig`）：
+不带选项时默认执行两步（均幂等）：
+
+- 生成 `/etc/profile.d/eda.sh`、`eda.csh`：安装完成后提示输入 `EDA_ROOT`（默认等于 `--prefix`）和 `LSF_ROOT`（默认从 `LSF_ENVDIR` 推导，否则 `/opt/lsf`）；先设置 EDA 环境，再初始化 LSF。原有的 `/etc/profile.d/lsf.sh`、`lsf.csh` 会备份为 `.bak.<时间戳>` 后停用。非交互安装直接用默认值；自动化可用 `--eda-root`、`--lsf-root` 覆盖。生成目录固定为 `/etc/profile.d`（RHEL 系默认位置），目录不存在时安装直接报错。
+- 在集群 `lsb.applications` 顶部幂等插入内置 profile 的 `#INCLUDE`（需要 LSF conf 写权限，接入后由 LSF 管理员执行 `badmin reconfig`）。
+
+也可以只用子命令执行单个步骤：
+
+| 命令 | 作用 |
+| --- | --- |
+| `install.sh` | 安装/升级包 + 生成登录脚本 + 接入 LSF profiles（默认，均幂等） |
+| `install.sh profile` | 仅生成 `/etc/profile.d/eda.sh\|csh` |
+| `install.sh lsf-apps` | 仅接入 LSF Application Profile |
+| `install.sh package` | 仅安装/升级包文件（非 root、无 LSF 的开发机） |
 
 ```sh
-sudo ./install.sh --prefix /shared/eda --with-profile --with-lsf-apps
+./install.sh --prefix "$HOME/eda" package
 ```
 
 如果不需要自动安装 `/etc/profile.d` loader，可以手动部署。**手工部署仅适用于首次部署；升级必须使用 `install.sh`**（它按所有权边界整体替换包属目录）。如果目标已有 `etc/`，不要直接覆盖，至少先备份 `etc/eda.conf` 与 `etc/apps.d/`；`site/modulefiles` 骨架仅由 `install.sh` 创建，手工部署需自行创建：
@@ -70,23 +82,27 @@ chmod 755 /shared/eda/bin/*
 
 ### 2. 登录环境初始化
 
-Bash / POSIX Shell 推荐在 `/etc/profile.d/eda.sh` 放一个 loader：
+`install.sh` 默认生成 `/etc/profile.d/eda.sh` 和 `eda.csh`（也可 `install.sh profile` 单独执行），内容等价于：
 
 ```sh
-if [ -r /shared/eda/etc/profile.d/eda.sh ]; then
-    . /shared/eda/etc/profile.d/eda.sh
+# /etc/profile.d/eda.sh（由 install.sh 生成）
+if [ -z "${EDA_ROOT:-}" ]; then
+    EDA_ROOT='/shared/eda'
+fi
+export EDA_ROOT
+
+# EDA 环境
+if [ -r "$EDA_ROOT/etc/profile.d/eda.sh" ]; then
+    . "$EDA_ROOT/etc/profile.d/eda.sh"
+fi
+
+# LSF 环境（合并自原 lsf.sh）
+if [ -r '/opt/lsf/conf/profile.lsf' ]; then
+    . '/opt/lsf/conf/profile.lsf'
 fi
 ```
 
-C Shell 在 `/etc/csh.cshrc` 或 `/etc/csh.login` 中 source：
-
-```csh
-if ( -r /shared/eda/etc/profile.d/eda.csh ) then
-    source /shared/eda/etc/profile.d/eda.csh
-endif
-```
-
-初始化文件会设置 `PATH`、`MODULEPATH`、`EDA_ROOT`、`EDA_CONFIG` 和 `EDA_SOFTWARE_ROOT`。
+C Shell 对应 `source "$EDA_ROOT/etc/profile.d/eda.csh"` 和 `/opt/lsf/conf/cshrc.lsf`。包内 `$EDA_ROOT/etc/profile.d/eda.sh|csh` 只负责 `PATH`、`MODULEPATH`、`EDA_ROOT`、`EDA_CONFIG` 和 `EDA_SOFTWARE_ROOT`；LSF 初始化位于生成的系统脚本中。
 
 ### 3. 用户使用
 
@@ -137,7 +153,7 @@ eda-top -f
 - `etc/lsf/lsb.applications.eda`：内置 LSF Application Profile
 - `etc/profile.d/`：登录环境初始化
 - `site/`：站点定制层（`env.sh|csh` 全局环境、`modulefiles/` 同名遮蔽）
-- `lib/eda/`：公共 Shell 函数和配置读取
+- `lib/`：公共 Shell 函数和配置读取
 
 优先级：
 
@@ -163,7 +179,7 @@ sh tests/run.sh
 推荐同时运行：
 
 ```sh
-shellcheck bin/* lib/eda/*.sh etc/profile.d/eda.sh install.sh tests/run.sh
+shellcheck bin/* lib/*.sh etc/profile.d/eda.sh install.sh tests/run.sh
 ```
 
 可选：安装 pre-commit 后运行 `pre-commit install`，提交时自动执行 shellcheck 和测试。

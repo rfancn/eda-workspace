@@ -14,7 +14,7 @@
 - 使用 POSIX Shell，不使用 Bash 专有语法
 - 变量使用双引号包裹，避免空格和通配符问题
 - 所有用户输入都要校验
-- 命令脚本只负责参数解析和调用 LSF，公共逻辑放到 `lib/eda/`
+- 命令脚本只负责参数解析和调用 LSF，公共逻辑放到 `lib/`
 - Modulefile 只设置软件环境和路径，默认策略放到 `etc/apps.d/`
 - 用户可见的默认值变化要同步更新文档
 
@@ -24,7 +24,7 @@
 
 ```sh
 sh tests/run.sh
-shellcheck -S error bin/* lib/eda/*.sh etc/profile.d/eda.sh install.sh tests/run.sh
+shellcheck -S error bin/* lib/*.sh etc/profile.d/eda.sh install.sh tests/run.sh
 ```
 
 涉及 Modulefile 的变更，确认 `tclsh` 语法检查通过。涉及 C Shell 初始化的变更，手动验证重复 `source` 不会产生重复路径。
@@ -47,7 +47,7 @@ chore: 杂项
 ## 新增命令
 
 1. 在 `bin/` 增加 POSIX Shell 脚本
-2. source `lib/eda/config.sh` 和 `lib/eda/common.sh`（如需要）
+2. source `lib/config.sh` 和 `lib/common.sh`（如需要）
 3. 使用 `eda_is_uint`、`eda_require_lsf` 等公共函数
 4. 更新 `bin/eda-help`
 5. 更新 `README.md` 和 `doc/user-guide.md`

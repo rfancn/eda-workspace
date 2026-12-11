@@ -1,26 +1,40 @@
 #!/bin/sh
 
 # EDA Workspace 安装脚本
-# 用法: ./install.sh [--prefix DIR] [--dry-run] [--with-profile] [--with-lsf-apps] [--force]
+# 用法: ./install.sh [options] [full|package|profile|lsf-apps]
 
 set -u
 
 PREFIX=/shared/eda
 DRY_RUN=0
-WITH_PROFILE=0
-WITH_LSF_APPS=0
+MODE=full
+MODE_SET=0
 FORCE=0
+PROFILE_DIR=/etc/profile.d
+EDA_ROOT_OPT=""
+LSF_ROOT_OPT=""
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
+if [ ! -r "$SCRIPT_DIR/lib/profile.sh" ]; then
+    echo "ERROR: Missing installer library: $SCRIPT_DIR/lib/profile.sh" >&2
+    exit 1
+fi
+. "$SCRIPT_DIR/lib/profile.sh"
 
 usage() {
     cat <<EOF
-Usage: $0 [options]
+Usage: $0 [options] [mode]
+
+Modes:
+  full        安装/升级包 + 生成登录脚本 + 接入 LSF profiles（默认）
+  package     仅安装/升级包文件
+  profile     仅生成 /etc/profile.d/eda.sh 和 eda.csh
+  lsf-apps    仅接入 LSF Application Profile
 
 Options:
   --prefix DIR      安装目录（默认 /shared/eda）
   --dry-run         只显示操作，不实际写入
-  --with-profile    安装 /etc/profile.d/eda.sh 和 eda.csh loader（需要 root）
-  --with-lsf-apps   在集群 lsb.applications 幂等插入 #INCLUDE（需 LSF conf 写权限）
+  --eda-root DIR    生成脚本中的 EDA_ROOT（默认 --prefix 的值）
+  --lsf-root DIR    LSF 安装根目录（默认自动探测，失败回退 /opt/lsf）
   --force           覆盖已有 etc/eda.conf 和 apps.d 配置
   -h, --help        显示帮助
 EOF
@@ -37,13 +51,15 @@ while [ $# -gt 0 ]; do
             DRY_RUN=1
             shift
             ;;
-        --with-profile)
-            WITH_PROFILE=1
-            shift
+        --eda-root)
+            [ $# -ge 2 ] && [ -n "$2" ] || { usage >&2; exit 2; }
+            EDA_ROOT_OPT=$2
+            shift 2
             ;;
-        --with-lsf-apps)
-            WITH_LSF_APPS=1
-            shift
+        --lsf-root)
+            [ $# -ge 2 ] && [ -n "$2" ] || { usage >&2; exit 2; }
+            LSF_ROOT_OPT=$2
+            shift 2
             ;;
         --force)
             FORCE=1
@@ -53,10 +69,23 @@ while [ $# -gt 0 ]; do
             usage
             exit 0
             ;;
-        *)
+        -*)
             echo "Unknown option: $1" >&2
             usage >&2
             exit 2
+            ;;
+        *)
+            [ "$MODE_SET" -eq 0 ] || { echo "ERROR: Only one mode may be specified." >&2; usage >&2; exit 2; }
+            case "$1" in
+                full|package|profile|lsf-apps) MODE=$1 ;;
+                *)
+                    echo "ERROR: Unknown mode: $1" >&2
+                    usage >&2
+                    exit 2
+                    ;;
+            esac
+            MODE_SET=1
+            shift
             ;;
     esac
 done
@@ -85,9 +114,47 @@ case "$PREFIX" in
         ;;
 esac
 
-if [ "$WITH_PROFILE" -eq 1 ] && [ "$DRY_RUN" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
-    echo "ERROR: --with-profile requires root." >&2
-    exit 1
+# 校验并规范化生成脚本中使用的绝对路径；仅允许可安全嵌入的字符
+normalize_path() {
+    _path=$1
+    case "$_path" in
+        /*) ;;
+        *)
+            echo "ERROR: Path must be absolute: $_path" >&2
+            return 2
+            ;;
+    esac
+    _path=$(printf '%s' "$_path" | sed 's|//*|/|g')
+    case "$_path" in
+        /) ;;
+        */) _path=${_path%/} ;;
+    esac
+    case "$_path" in
+        /|*/.|*/..|*/./*|*/../*)
+            echo "ERROR: Invalid path: $_path" >&2
+            return 2
+            ;;
+    esac
+    case "$_path" in
+        *[!A-Za-z0-9._/-]*)
+            echo "ERROR: Invalid characters in path: $_path" >&2
+            return 2
+            ;;
+    esac
+    printf '%s' "$_path"
+}
+
+if [ -n "$EDA_ROOT_OPT" ]; then
+    EDA_ROOT_OPT=$(normalize_path "$EDA_ROOT_OPT") || exit 2
+fi
+if [ -n "$LSF_ROOT_OPT" ]; then
+    LSF_ROOT_OPT=$(normalize_path "$LSF_ROOT_OPT") || exit 2
+fi
+
+# 登录脚本生成要求 /etc/profile.d 已存在且可写（通常需要 root）
+if { [ "$MODE" = full ] || [ "$MODE" = profile ]; } && [ "$DRY_RUN" -eq 0 ]; then
+    [ -d "$PROFILE_DIR" ] || { echo "ERROR: Profile directory does not exist: $PROFILE_DIR" >&2; exit 1; }
+    [ -w "$PROFILE_DIR" ] || { echo "ERROR: Generating login scripts requires write access to $PROFILE_DIR (run as root)." >&2; exit 1; }
 fi
 
 run() {
@@ -112,6 +179,18 @@ copy_file() {
     run mkdir -p "$(dirname "$dst")"
     run cp -a "$src" "$dst"
 }
+
+# 交互读取路径；回车沿用默认值。提示写 stderr，值写 stdout 供命令替换捕获。
+prompt_path() {
+    _label=$1
+    _default=$2
+    printf '%s [%s]: ' "$_label" "$_default" >&2
+    IFS= read -r _answer || _answer=
+    [ -n "$_answer" ] || _answer=$_default
+    printf '%s' "$_answer"
+}
+
+if [ "$MODE" = full ] || [ "$MODE" = package ]; then
 
 # 以物理路径比较源目录与目标目录，避免 "."、尾斜杠或符号链接导致误判
 SCRIPT_DIR_CANON=$(CDPATH= cd -- "$SCRIPT_DIR" && pwd -P) || exit 1
@@ -176,7 +255,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
     for f in "$PREFIX"/bin/*; do
         [ -e "$f" ] && chmod 755 "$f"
     done
-    for f in "$PREFIX"/lib/eda/* "$PREFIX"/etc/eda.conf "$PREFIX"/etc/apps.d/*.conf "$PREFIX"/etc/profile.d/*; do
+    for f in "$PREFIX"/lib/* "$PREFIX"/etc/eda.conf "$PREFIX"/etc/apps.d/*.conf "$PREFIX"/etc/profile.d/*; do
         [ -e "$f" ] && chmod 644 "$f"
     done
     if [ -d "$PREFIX/modulefiles" ]; then
@@ -188,31 +267,9 @@ if [ "$DRY_RUN" -eq 0 ]; then
     [ -e "$PREFIX/install.sh" ] && chmod 755 "$PREFIX/install.sh"
 fi
 
-if [ "$WITH_PROFILE" -eq 1 ]; then
-    echo "安装 /etc/profile.d loader"
-    if [ "$DRY_RUN" -eq 1 ]; then
-        echo "DRY-RUN: write /etc/profile.d/eda.sh"
-        echo "DRY-RUN: write /etc/profile.d/eda.csh"
-    else
-        cat > /etc/profile.d/eda.sh <<EOF || { echo "ERROR: Failed to write /etc/profile.d loader" >&2; exit 1; }
-#!/bin/sh
-: "\${EDA_ROOT:=$PREFIX}"
-export EDA_ROOT
-if [ -r "$PREFIX/etc/profile.d/eda.sh" ]; then
-    . "$PREFIX/etc/profile.d/eda.sh"
-fi
-EOF
-        cat > /etc/profile.d/eda.csh <<EOF || { echo "ERROR: Failed to write /etc/profile.d loader" >&2; exit 1; }
-if ( ! \$?EDA_ROOT ) setenv EDA_ROOT $PREFIX
-if ( -r "$PREFIX/etc/profile.d/eda.csh" ) then
-    source "$PREFIX/etc/profile.d/eda.csh"
-endif
-EOF
-        chmod 644 /etc/profile.d/eda.sh /etc/profile.d/eda.csh || { echo "ERROR: Failed to write /etc/profile.d loader" >&2; exit 1; }
-    fi
-fi
+fi # MODE=full|package
 
-if [ "$WITH_LSF_APPS" -eq 1 ]; then
+if [ "$MODE" = full ] || [ "$MODE" = lsf-apps ]; then
     if [ -z "${LSF_ENVDIR:-}" ]; then
         echo "ERROR: LSF_ENVDIR is not set. Initialize the LSF environment first." >&2
         exit 1
@@ -276,7 +333,7 @@ if [ "$WITH_LSF_APPS" -eq 1 ]; then
     fi
 fi
 
-if [ "$DRY_RUN" -eq 0 ]; then
+if { [ "$MODE" = full ] || [ "$MODE" = package ]; } && [ "$DRY_RUN" -eq 0 ]; then
     if [ ! -d "$PREFIX/bin" ]; then
         echo "ERROR: Install target bin/ missing; installation failed." >&2
         exit 1
@@ -293,18 +350,69 @@ if [ "$DRY_RUN" -eq 0 ]; then
 fi
 
 echo
-echo "安装完成: $PREFIX"
-echo "下一步:"
-echo "  1. 按站点规定初始化 LSF 环境"
-if [ "$WITH_PROFILE" -eq 0 ]; then
-    echo "  2. 在 /etc/profile.d/eda.sh 中 source $PREFIX/etc/profile.d/eda.sh"
-    echo "     C Shell 在 /etc/csh.cshrc 中 source $PREFIX/etc/profile.d/eda.csh"
-else
-    echo "  2. C Shell 请确认 /etc/csh.cshrc 会 source /etc/profile.d/eda.csh"
-fi
-echo "  3. 验证: module avail cadence synopsys"
+case "$MODE" in
+    full)
+        echo "安装完成: $PREFIX"
+        echo "下一步:"
+        echo "  1. 按提示生成登录环境（EDA_ROOT / LSF_ROOT）"
+        echo "  2. 重新登录，或 source $PROFILE_DIR/eda.sh（C Shell: $PROFILE_DIR/eda.csh）"
+        echo "  3. 验证: command -v bsub && module avail cadence synopsys"
+        ;;
+    package)
+        echo "包安装完成: $PREFIX"
+        echo "下一步: 按需执行 install.sh profile / install.sh lsf-apps"
+        ;;
+esac
 
-if [ "$DRY_RUN" -eq 0 ]; then
-    command -v module >/dev/null 2>&1 || echo "WARNING: module command not found."
+if [ "$MODE" = full ] || [ "$MODE" = profile ]; then
+    PROFILE_EDA_ROOT=${EDA_ROOT_OPT:-$PREFIX}
+    if [ -n "${LSF_ENVDIR:-}" ]; then
+        case "$LSF_ENVDIR" in
+            /*) _lsf_default=$(dirname "${LSF_ENVDIR%/}") ;;
+            *) _lsf_default=/opt/lsf ;;
+        esac
+    else
+        _lsf_default=/opt/lsf
+    fi
+    PROFILE_LSF_ROOT=${LSF_ROOT_OPT:-$_lsf_default}
+
+    if [ "$DRY_RUN" -eq 0 ] && [ -t 0 ]; then
+        [ -n "$EDA_ROOT_OPT" ] || PROFILE_EDA_ROOT=$(prompt_path "EDA_ROOT" "$PROFILE_EDA_ROOT")
+        [ -n "$LSF_ROOT_OPT" ] || PROFILE_LSF_ROOT=$(prompt_path "LSF_ROOT" "$PROFILE_LSF_ROOT")
+    fi
+
+    PROFILE_EDA_ROOT=$(normalize_path "$PROFILE_EDA_ROOT") || exit 2
+    PROFILE_LSF_ROOT=$(normalize_path "$PROFILE_LSF_ROOT") || exit 2
+
+    if [ "$DRY_RUN" -eq 0 ]; then
+        _eda_profile_missing=""
+        for _f in "$PROFILE_EDA_ROOT/etc/profile.d/eda.sh" "$PROFILE_EDA_ROOT/etc/profile.d/eda.csh"; do
+            [ -r "$_f" ] || _eda_profile_missing=$_f
+        done
+        if [ -n "$_eda_profile_missing" ]; then
+            echo "ERROR: EDA profile not found: $_eda_profile_missing" >&2
+            exit 1
+        fi
+        for _f in "$PROFILE_LSF_ROOT/conf/profile.lsf" "$PROFILE_LSF_ROOT/conf/cshrc.lsf"; do
+            [ -r "$_f" ] || echo "WARNING: LSF profile not found: $_f (generated script will skip LSF initialization)" >&2
+        done
+    fi
+
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "DRY-RUN: generate $PROFILE_DIR/eda.sh (EDA_ROOT=$PROFILE_EDA_ROOT, LSF_ROOT=$PROFILE_LSF_ROOT)"
+        echo "DRY-RUN: generate $PROFILE_DIR/eda.csh (EDA_ROOT=$PROFILE_EDA_ROOT, LSF_ROOT=$PROFILE_LSF_ROOT)"
+        for _f in "$PROFILE_DIR/lsf.sh" "$PROFILE_DIR/lsf.csh"; do
+            [ -e "$_f" ] && echo "DRY-RUN: backup and disable $_f"
+        done
+    else
+        if ! eda_write_profile "$PROFILE_DIR" "$PROFILE_EDA_ROOT" "$PROFILE_LSF_ROOT"; then
+            exit 1
+        fi
+    fi
+fi
+
+if { [ "$MODE" = full ] || [ "$MODE" = package ]; } && [ "$DRY_RUN" -eq 0 ]; then
+    # module 通常是 shell 函数，脚本子进程不会继承；MODULESHOME 已导出即视为已初始化
+    command -v module >/dev/null 2>&1 || [ -n "${MODULESHOME:-}" ] || echo "WARNING: module command not found."
     command -v bsub >/dev/null 2>&1 || echo "WARNING: bsub not found; initialize LSF before use."
 fi

@@ -39,7 +39,12 @@ eda_require_lsf() {
 }
 
 # 检查 Environment Modules 是否已初始化
+# module 通常是 shell 函数，脚本作为独立子进程不会继承父 shell 的函数；
+# 父环境已导出 MODULESHOME 时，source 官方 init 在当前脚本内重建 module。
 eda_require_module() {
+    if ! command -v module >/dev/null 2>&1 && [ -n "${MODULESHOME:-}" ] && [ -r "$MODULESHOME/init/sh" ]; then
+        . "$MODULESHOME/init/sh"
+    fi
     command -v module >/dev/null 2>&1 || eda_die "Environment Modules is not initialized."
 }
 

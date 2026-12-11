@@ -4,13 +4,13 @@
 
 ## 1. 环境准备
 
-LSF 环境变量应由站点的登录环境初始化。加载软件前先确认：
+LSF 环境变量由登录环境初始化（管理员可用 `install.sh` 或 `install.sh profile` 生成包含 EDA 与 LSF 初始化的 `/etc/profile.d/eda.sh|csh`）。加载软件前先确认：
 
 ```sh
 command -v bsub
 ```
 
-如果 `module avail` 看不到 cadence / synopsys，确认登录环境是否已加载 `/shared/eda/etc/profile.d/eda.sh`（Bash）或 `eda.csh`（C Shell），或联系管理员检查 `/etc/profile.d/` 配置。
+如果 `module avail` 看不到 cadence / synopsys，确认登录环境是否已加载 `/etc/profile.d/eda.sh`（Bash）或 `eda.csh`（C Shell），或联系管理员检查 `/etc/profile.d/` 配置。
 
 登录后加载项目所需的软件版本：
 
@@ -123,7 +123,7 @@ eda-interactive [options]
 
 | 参数 | 含义 | 默认值 |
 | --- | --- | --- |
-| `-n, --cpu` | CPU 数量 | `etc/eda.conf`（默认 4） |
+| `-n, --cpu` | CPU 数量 | `etc/eda.conf`（默认 2） |
 | `-q, --queue` | 队列 | `etc/eda.conf`（默认 `interactive`） |
 | `--app` | Application Profile | 命令模式：解析后应用的 `EDA_LSF_APP`（如 `simv`→`vcs`）；Shell 模式：`etc/eda.conf` 的交互默认（默认 `generic`） |
 
@@ -349,7 +349,7 @@ eda-run spectre input.scs
 
 ### LSF 环境变量未加载
 
-请按站点规定初始化 LSF 环境，再确认 `bsub` 可用：
+请确认登录脚本已初始化 LSF（管理员可用 `install.sh` 或 `install.sh profile` 生成合并脚本），再确认 `bsub` 可用：
 
 ```sh
 command -v bsub
@@ -369,7 +369,7 @@ eda-info
 echo "$MODULEPATH"
 ```
 
-应包含 `/shared/eda/modulefiles`。如果没有，确认登录脚本是否加载了 `/shared/eda/etc/profile.d/eda.sh`（Bash）或 `eda.csh`（C Shell），或联系管理员检查 `/etc/profile.d/` 配置。
+应包含 `/shared/eda/modulefiles`。如果没有，确认登录脚本是否加载了 `/etc/profile.d/eda.sh`（Bash）或 `eda.csh`（C Shell），或联系管理员检查 `/etc/profile.d/` 配置。
 
 ### 找不到日志
 

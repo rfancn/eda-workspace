@@ -47,7 +47,7 @@ assert_contains() {
 }
 
 # 1. Shell 语法
-for f in "$ROOT"/bin/* "$ROOT"/lib/eda/*.sh "$ROOT"/etc/apps.d/*.conf "$ROOT"/etc/profile.d/eda.sh "$ROOT"/install.sh "$ROOT"/tests/run.sh; do
+for f in "$ROOT"/bin/* "$ROOT"/lib/*.sh "$ROOT"/etc/apps.d/*.conf "$ROOT"/etc/profile.d/eda.sh "$ROOT"/install.sh "$ROOT"/tests/run.sh; do
     [ -e "$f" ] || continue
     if sh -n "$f" 2>/dev/null; then
         pass "syntax: ${f#$ROOT/}"
@@ -86,16 +86,16 @@ config_values() {
         if [ $# -gt 0 ]; then
             export "$@"
         fi
-        sh -c '. "$EDA_ROOT/lib/eda/config.sh"; printf "%s|%s|%s|%s" "${EDA_LSF_APP:-}" "${EDA_DEFAULT_NCPU:-}" "${EDA_JOB_TYPE:-}" "${EDA_LOG_DIR:-}"'
+        sh -c '. "$EDA_ROOT/lib/config.sh"; printf "%s|%s|%s|%s" "${EDA_LSF_APP:-}" "${EDA_DEFAULT_NCPU:-}" "${EDA_JOB_TYPE:-}" "${EDA_LOG_DIR:-}"'
     )
 }
 
 assert_eq "spectre|8|batch|logs" "$(config_values spectre)" "config: spectre"
 assert_eq "vcs|8|batch|logs" "$(config_values vcs)" "config: vcs"
-assert_eq "verdi||gui|logs" "$(config_values verdi)" "config: verdi"
-assert_eq "||gui|logs" "$(config_values virtuoso)" "config: virtuoso"
+assert_eq "verdi|2|gui|logs" "$(config_values verdi)" "config: verdi"
+assert_eq "|2|gui|logs" "$(config_values virtuoso)" "config: virtuoso"
 assert_eq "spectre|32|batch|logs" "$(config_values spectre EDA_DEFAULT_NCPU=32)" "config: user override"
-assert_eq "|||logs" "$(config_values '../etc/passwd')" "config: invalid app ignored"
+assert_eq "|2||logs" "$(config_values '../etc/passwd')" "config: invalid app ignored"
 
 # 4. eda-resources
 res_out=$(EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-resources")
@@ -157,7 +157,7 @@ assert_eq "1" "$missing_rc" "eda-log: missing log exit code"
 assert_contains "Log not found" "$missing_out" "eda-log: missing log message"
 
 # 10. eda-info 版本
-version=$(cat "$ROOT/lib/eda/version")
+version=$(cat "$ROOT/lib/version")
 info_out=$(EDA_ROOT="$ROOT" PATH=/usr/bin:/bin "$ROOT/bin/eda-info")
 assert_contains "EDA_VERSION    : $version" "$info_out" "eda-info: version"
 assert_contains "EDA_CONFIG" "$info_out" "eda-info: config path"
@@ -169,6 +169,21 @@ assert_contains "eda-resources" "$help_out" "eda-help: eda-resources"
 assert_contains "eda-apps" "$help_out" "eda-help: eda-apps"
 assert_contains "eda-submit" "$help_out" "eda-help: eda-submit"
 assert_contains "eda-log -d" "$help_out" "eda-help: eda-log -d"
+
+# 10.1 eda-apps：module 是 shell 函数，脚本需按 MODULESHOME/init/sh 重建
+mkdir -p "$TMP_ROOT/fake-modules/init" "$TMP_ROOT/emptybin"
+cat > "$TMP_ROOT/fake-modules/init/sh" <<'EOF'
+module() { echo "FAKE_AVAIL: $*"; }
+EOF
+apps_out=$(env -i PATH="$TMP_ROOT/emptybin" EDA_ROOT="$ROOT" MODULESHOME="$TMP_ROOT/fake-modules" "$ROOT/bin/eda-apps" 2>&1)
+apps_rc=$?
+assert_eq "0" "$apps_rc" "eda-apps: init from MODULESHOME exit code"
+assert_contains "FAKE_AVAIL: avail cadence synopsys" "$apps_out" "eda-apps: init from MODULESHOME output"
+
+apps_out=$(env -i PATH="$TMP_ROOT/emptybin" EDA_ROOT="$ROOT" "$ROOT/bin/eda-apps" 2>&1)
+apps_rc=$?
+assert_eq "1" "$apps_rc" "eda-apps: uninitialized modules exit code"
+assert_contains "Environment Modules is not initialized" "$apps_out" "eda-apps: uninitialized modules message"
 
 # 11. profile.d 幂等性
 profile_out=$(MODULEPATH=/existing/modulefiles PATH=/usr/bin:/bin sh -c '. "$1/etc/profile.d/eda.sh"; . "$1/etc/profile.d/eda.sh"; printf "%s|%s" "$MODULEPATH" "$PATH"' sh "$ROOT")
@@ -189,9 +204,44 @@ else
 fi
 
 # 12. install.sh --dry-run
-install_out=$("$ROOT/install.sh" --dry-run --prefix "$TMP_ROOT/install-prefix")
+install_out=$("$ROOT/install.sh" --dry-run --prefix "$TMP_ROOT/install-prefix" package)
 assert_contains "DRY-RUN: mkdir -p $TMP_ROOT/install-prefix" "$install_out" "install.sh: dry-run"
 assert_contains "安装完成" "$install_out" "install.sh: completion message"
+
+# 12.1 默认启用 profile / lsf-apps；--no-* 显式关闭
+DEF_LSF="$TMP_ROOT/lsf-default"
+mkdir -p "$DEF_LSF/lsbatch/cluster1/configdir"
+printf '# stock\n' > "$DEF_LSF/lsbatch/cluster1/configdir/lsb.applications"
+def_out=$(LSF_ENVDIR="$DEF_LSF" "$ROOT/install.sh" --dry-run --prefix "$TMP_ROOT/inst-default" 2>&1)
+assert_contains "DRY-RUN: generate /etc/profile.d/eda.sh" "$def_out" "install: profile enabled by default"
+assert_contains "DRY-RUN: backup and prepend INCLUDE" "$def_out" "install: lsf-apps enabled by default"
+opt_out=$(LSF_ENVDIR="$DEF_LSF" "$ROOT/install.sh" --dry-run --prefix "$TMP_ROOT/inst-default" package 2>&1)
+case "$opt_out" in
+    *"DRY-RUN: generate /etc/profile.d"*|*"DRY-RUN: backup and prepend INCLUDE"*)
+        fail "install: package mode skips defaults" ;;
+    *)
+        pass "install: package mode skips defaults" ;;
+esac
+
+# 子命令只执行对应步骤
+prof_dry=$(LSF_ENVDIR="$DEF_LSF" "$ROOT/install.sh" --dry-run --prefix "$TMP_ROOT/inst-default" profile 2>&1)
+assert_contains "DRY-RUN: generate /etc/profile.d/eda.sh" "$prof_dry" "install: profile mode"
+case "$prof_dry" in
+    *"DRY-RUN: mkdir -p $TMP_ROOT/inst-default"*) fail "install: profile mode skips package" ;;
+    *) pass "install: profile mode skips package" ;;
+esac
+lsf_dry=$(LSF_ENVDIR="$DEF_LSF" "$ROOT/install.sh" --dry-run --prefix "$TMP_ROOT/inst-default" lsf-apps 2>&1)
+assert_contains "DRY-RUN: backup and prepend INCLUDE" "$lsf_dry" "install: lsf-apps mode"
+case "$lsf_dry" in
+    *"DRY-RUN: mkdir -p $TMP_ROOT/inst-default"*) fail "install: lsf-apps mode skips package" ;;
+    *) pass "install: lsf-apps mode skips package" ;;
+esac
+mode_out=$("$ROOT/install.sh" bogus 2>&1)
+assert_eq "2" "$?" "install: unknown mode rejected"
+assert_contains "Unknown mode" "$mode_out" "install: unknown mode message"
+mode_out=$("$ROOT/install.sh" profile package 2>&1)
+assert_eq "2" "$?" "install: duplicate mode rejected"
+assert_contains "Only one mode" "$mode_out" "install: duplicate mode message"
 
 # 13. 配置优先级：apps.d > eda.conf，用户 env > 两者
 PRIO_ROOT="$TMP_ROOT/prio-root"
@@ -211,7 +261,7 @@ prio_val() {
         EDA_APP=spectre
         export EDA_ROOT EDA_APP
         if [ $# -gt 0 ]; then export "$@"; fi
-        sh -c '. "$1/lib/eda/config.sh"; printf "%s|%s" "${EDA_LOG_DIR:-}" "${EDA_DEFAULT_NCPU:-}"' sh "$ROOT"
+        sh -c '. "$1/lib/config.sh"; printf "%s|%s" "${EDA_LOG_DIR:-}" "${EDA_DEFAULT_NCPU:-}"' sh "$ROOT"
     )
 }
 assert_eq "spectre-logs|8" "$(prio_val)" "priority: apps.d overrides eda.conf"
@@ -219,7 +269,7 @@ assert_eq "user-logs|32" "$(prio_val EDA_LOG_DIR=user-logs EDA_DEFAULT_NCPU=32)"
 
 # 14. common.sh 基础函数
 common_out=$(EDA_ROOT="$ROOT" sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     printf "%s\n" "$(eda_quote "a b")"
     printf "%s\n" "$(eda_quote "it'\''s")"
     printf "%s\n" "$(eda_quote "\$HOME")"
@@ -241,7 +291,7 @@ assert_contains "Incomplete installation" "$broken_out" "missing lib: message"
 
 # 15. 命令名 → 应用策略映射
 resolve_out=$(EDA_ROOT="$ROOT" sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     printf "%s\n" "$(eda_resolve_app vcs)"
     printf "%s\n" "$(eda_resolve_app simv)"
     printf "%s\n" "$(eda_resolve_app spectre)"
@@ -256,10 +306,10 @@ verdi
 
 # vcs+verdi 混载上下文：EDA_APP=verdi 时按命令仍解析出 vcs
 mixed_out=$(EDA_ROOT="$ROOT" EDA_APP=verdi sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     r=$(eda_resolve_app vcs)
     [ -n "$r" ] && EDA_APP=$r
-    . "$EDA_ROOT/lib/eda/config.sh"
+    . "$EDA_ROOT/lib/config.sh"
     printf "%s|%s" "$EDA_APP" "${EDA_JOB_TYPE:-}"
 ')
 assert_eq "vcs|batch" "$mixed_out" "resolve: vcs job under verdi context"
@@ -273,7 +323,7 @@ assert_eq "" "$dup_out" "resolve: command names unique across apps"
 
 # 转义保真：内嵌换行
 nl_out=$(EDA_ROOT="$ROOT" sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     q=$(eda_quote "a
 b")
     eval "set -- $q"
@@ -285,7 +335,7 @@ assert_contains "argc=1 preserved" "$nl_out" "quote: embedded newline preserved"
 
 # 转义保真：末尾换行（哨兵法，命令替换会剥离裸末尾换行）
 nl_tail=$(EDA_ROOT="$ROOT" sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     v=$(printf "a\nx"); v=${v%x}
     q=$(eda_quote "$v")
     eval "set -- $q"
@@ -294,9 +344,9 @@ nl_tail=$(EDA_ROOT="$ROOT" sh -c '
 assert_eq "trailing preserved" "$nl_tail" "quote: trailing newline preserved"
 
 # 校验器拒绝 - 开头
-EDA_ROOT="$ROOT" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_validate_profile "-J"' >/dev/null 2>&1
+EDA_ROOT="$ROOT" sh -c '. "$EDA_ROOT/lib/common.sh"; eda_validate_profile "-J"' >/dev/null 2>&1
 assert_eq "2" "$?" "validate: profile leading dash rejected"
-EDA_ROOT="$ROOT" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_validate_queue "-q"' >/dev/null 2>&1
+EDA_ROOT="$ROOT" sh -c '. "$EDA_ROOT/lib/common.sh"; eda_validate_queue "-q"' >/dev/null 2>&1
 assert_eq "2" "$?" "validate: queue leading dash rejected"
 
 # 缺库回归保护：全部命令（eda-help 除外），含 eda-top 带非法参数场景
@@ -469,9 +519,9 @@ cat > "$TMP_ROOT/dot-bin/bapp" <<'EOF'
 echo "Application Name: spectre_highmem"
 EOF
 chmod +x "$TMP_ROOT/dot-bin/bapp"
-EDA_ROOT="$ROOT" PATH="$TMP_ROOT/dot-bin:/usr/bin:/bin" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_require_profile spectre_highmem' >/dev/null 2>&1
+EDA_ROOT="$ROOT" PATH="$TMP_ROOT/dot-bin:/usr/bin:/bin" sh -c '. "$EDA_ROOT/lib/common.sh"; eda_require_profile spectre_highmem' >/dev/null 2>&1
 assert_eq "0" "$?" "precheck: profile exact name accepted"
-EDA_ROOT="$ROOT" PATH="$TMP_ROOT/dot-bin:/usr/bin:/bin" sh -c '. "$EDA_ROOT/lib/eda/common.sh"; eda_require_profile spectre.highmem' >/dev/null 2>&1
+EDA_ROOT="$ROOT" PATH="$TMP_ROOT/dot-bin:/usr/bin:/bin" sh -c '. "$EDA_ROOT/lib/common.sh"; eda_require_profile spectre.highmem' >/dev/null 2>&1
 assert_eq "1" "$?" "precheck: profile dot is literal"
 
 # 17. 提交反馈与审计
@@ -679,7 +729,7 @@ esac
 
 # eda_run_bsub 参数守卫：不足 7 个参数返回 2，且不得杀死调用方 shell
 guard_out=$(EDA_ROOT="$ROOT" sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     eda_run_bsub onlyone
     printf "RC=%s" "$?"
 ' 2>&1)
@@ -694,7 +744,7 @@ echo "submitted but no job line"
 EOF
 chmod +x "$TMP_ROOT/func-bin/bsub"
 nojob_out=$(EDA_ROOT="$ROOT" PATH="$TMP_ROOT/func-bin:$PATH" sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     eda_run_bsub "$1" spectre 8 default "echo hi" "$2" bsub
 ' sh "$TMP_ROOT/nojob-logs" "$TMP_ROOT" 2>&1)
 nojob_rc=$?
@@ -719,7 +769,7 @@ echo "noise after"
 EOF
 chmod +x "$TMP_ROOT/func-bin/bsub"
 noise_out=$(EDA_ROOT="$ROOT" PATH="$TMP_ROOT/func-bin:$PATH" sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     eda_run_bsub "$1" spectre 8 default "echo hi" "$2" bsub
 ' sh "$TMP_ROOT/noise-logs" "$TMP_ROOT" 2>&1)
 assert_contains "noise before" "$noise_out" "eda_run_bsub: noisy output preserved"
@@ -735,7 +785,7 @@ EOF
 chmod +x "$TMP_ROOT/func-bin/bsub"
 mkdir -p "$TMP_ROOT/sanitize-logs"
 san_out=$(EDA_ROOT="$ROOT" PATH="$TMP_ROOT/func-bin:$PATH" sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     eda_run_bsub "$1" spectre 8 default "echo a
 b" "$2" bsub
 ' sh "$TMP_ROOT/sanitize-logs" "$TMP_ROOT" 2>&1)
@@ -887,7 +937,7 @@ echo "Job <7777> is submitted to queue <normal>."
 EOF
 chmod +x "$TMP_ROOT/func-bin/bsub"
 appsan_out=$(EDA_ROOT="$ROOT" PATH="$TMP_ROOT/func-bin:$PATH" sh -c '
-    . "$EDA_ROOT/lib/eda/common.sh"
+    . "$EDA_ROOT/lib/common.sh"
     eda_run_bsub "$1" "x|y" 8 default "echo hi" "$2" bsub
 ' sh "$TMP_ROOT/appsan-logs" "$TMP_ROOT" 2>&1)
 assert_contains "eda-log -f 7777" "$appsan_out" "eda_run_bsub: app sanitize still extracts jobid"
@@ -1152,7 +1202,7 @@ fi
 # 不可写 prefix → 非零退出且无「安装完成」
 mkdir -p "$TMP_ROOT/ro-prefix"
 chmod 555 "$TMP_ROOT/ro-prefix"
-inst_fail_out=$("$ROOT/install.sh" --prefix "$TMP_ROOT/ro-prefix/sub" 2>&1)
+inst_fail_out=$("$ROOT/install.sh" --prefix "$TMP_ROOT/ro-prefix/sub" package 2>&1)
 inst_fail_rc=$?
 chmod 755 "$TMP_ROOT/ro-prefix"
 if [ "$(id -u)" -eq 0 ]; then
@@ -1170,7 +1220,7 @@ inst_reject() {
     label=$1
     bad_prefix=$2
     # 加 --dry-run：校验先于 dry-run 分支，rc 2 不受影响；防止校验回归时以 root 运行造成破坏
-    out=$(cd "$TMP_ROOT" && "$ROOT/install.sh" --dry-run --prefix "$bad_prefix" 2>&1)
+    out=$(cd "$TMP_ROOT" && "$ROOT/install.sh" --dry-run --prefix "$bad_prefix" package 2>&1)
     rc=$?
     assert_eq "2" "$rc" "install: reject $label"
     case "$out" in
@@ -1184,7 +1234,7 @@ inst_reject "parent component" "/tmp/.."
 inst_reject "relative path" "relative-prefix"
 inst_reject "dash-prefixed value" "-rf"
 # $PWD 在进入子目录后展开，避免 RED 阶段误操作仓库
-pwd_dot_out=$(cd "$TMP_ROOT" && "$ROOT/install.sh" --dry-run --prefix "$PWD/." 2>&1)
+pwd_dot_out=$(cd "$TMP_ROOT" && "$ROOT/install.sh" --dry-run --prefix "$PWD/." package 2>&1)
 pwd_dot_rc=$?
 assert_eq "2" "$pwd_dot_rc" "install: reject PWD dot"
 case "$pwd_dot_out" in
@@ -1196,13 +1246,13 @@ esac
 INPLACE_ROOT="$TMP_ROOT/repo-copy"
 mkdir -p "$INPLACE_ROOT"
 cp -a "$ROOT/bin" "$ROOT/lib" "$ROOT/modulefiles" "$ROOT/doc" "$ROOT/etc" "$ROOT/tests" "$ROOT/install.sh" "$INPLACE_ROOT/"
-"$INPLACE_ROOT/install.sh" --prefix "$INPLACE_ROOT" >/dev/null 2>&1
+"$INPLACE_ROOT/install.sh" --prefix "$INPLACE_ROOT" package >/dev/null 2>&1
 assert_eq "0" "$?" "install: in-place prefix exits 0"
 if [ -f "$INPLACE_ROOT/bin/eda-run" ]; then pass "install: in-place package intact"; else fail "install: in-place package intact"; fi
 # 就地安装同样需要创建 site 站点层骨架
 if [ -d "$INPLACE_ROOT/site/modulefiles" ]; then pass "install: in-place site skeleton created"; else fail "install: in-place site skeleton created"; fi
 ln -s "$INPLACE_ROOT" "$TMP_ROOT/repo-link"
-"$INPLACE_ROOT/install.sh" --prefix "$TMP_ROOT/repo-link" >/dev/null 2>&1
+"$INPLACE_ROOT/install.sh" --prefix "$TMP_ROOT/repo-link" package >/dev/null 2>&1
 assert_eq "0" "$?" "install: symlink-equal prefix exits 0"
 if [ -f "$INPLACE_ROOT/bin/eda-run" ]; then pass "install: symlink-equal package intact"; else fail "install: symlink-equal package intact"; fi
 
@@ -1212,7 +1262,7 @@ mkdir -p "$SRC_NO_TESTS"
 cp -a "$ROOT/bin" "$ROOT/lib" "$ROOT/modulefiles" "$ROOT/doc" "$ROOT/etc" "$ROOT/install.sh" "$SRC_NO_TESTS/"
 mkdir -p "$TMP_ROOT/inst-notests/tests"
 touch "$TMP_ROOT/inst-notests/tests/stale"
-"$SRC_NO_TESTS/install.sh" --prefix "$TMP_ROOT/inst-notests" >/dev/null 2>&1
+"$SRC_NO_TESTS/install.sh" --prefix "$TMP_ROOT/inst-notests" package >/dev/null 2>&1
 if [ -e "$TMP_ROOT/inst-notests/tests" ]; then
     fail "install: stale tests dir removed"
 else
@@ -1223,7 +1273,7 @@ fi
 INST_PREFIX="$TMP_ROOT/inst-full"
 mkdir -p "$INST_PREFIX/bin"
 touch "$INST_PREFIX/bin/eda-obsolete"
-"$ROOT/install.sh" --prefix "$INST_PREFIX" >/dev/null 2>&1
+"$ROOT/install.sh" --prefix "$INST_PREFIX" package >/dev/null 2>&1
 if [ -e "$INST_PREFIX/bin/eda-obsolete" ]; then
     fail "install: stale package file removed"
 else
@@ -1232,11 +1282,24 @@ fi
 if [ -d "$INST_PREFIX/site/modulefiles" ]; then pass "install: site skeleton created"; else fail "install: site skeleton created"; fi
 if [ -f "$INST_PREFIX/etc/lsf/lsb.applications.eda" ]; then pass "install: lsf profiles shipped"; else fail "install: lsf profiles shipped"; fi
 
+# install: module 通常是 shell 函数，MODULESHOME 已导出时不应误报
+INST_MODWARN="$TMP_ROOT/inst-modwarn"
+modwarn_out=$(PATH=/usr/bin:/bin MODULESHOME=/nonexistent "$ROOT/install.sh" --prefix "$INST_MODWARN" package 2>&1)
+case "$modwarn_out" in
+    *"WARNING: module command not found"*) fail "install: MODULESHOME suppresses module warning" ;;
+    *) pass "install: MODULESHOME suppresses module warning" ;;
+esac
+modwarn_out=$(PATH=/usr/bin:/bin MODULESHOME= "$ROOT/install.sh" --prefix "$INST_MODWARN" package 2>&1)
+case "$modwarn_out" in
+    *"WARNING: module command not found"*) pass "install: missing modules warns" ;;
+    *) fail "install: missing modules warns" ;;
+esac
+
 # dry-run 只打印 rm，不实际删除
 DRY_PREFIX="$TMP_ROOT/inst-dry"
 mkdir -p "$DRY_PREFIX/bin"
 touch "$DRY_PREFIX/bin/eda-obsolete"
-inst_dry_out=$("$ROOT/install.sh" --dry-run --prefix "$DRY_PREFIX")
+inst_dry_out=$("$ROOT/install.sh" --dry-run --prefix "$DRY_PREFIX" package)
 assert_contains "DRY-RUN: rm -rf -- $DRY_PREFIX/bin" "$inst_dry_out" "install: dry-run prints rm"
 if [ -e "$DRY_PREFIX/bin/eda-obsolete" ]; then
     pass "install: dry-run keeps stale file"
@@ -1247,21 +1310,21 @@ fi
 # site 内容与 etc/eda.conf 站点修改在重装后保留
 echo keep > "$INST_PREFIX/site/modulefiles/keepfile"
 printf '\n# site edit\n' >> "$INST_PREFIX/etc/eda.conf"
-"$ROOT/install.sh" --prefix "$INST_PREFIX" >/dev/null 2>&1
+"$ROOT/install.sh" --prefix "$INST_PREFIX" package >/dev/null 2>&1
 if [ -f "$INST_PREFIX/site/modulefiles/keepfile" ]; then pass "install: site content preserved"; else fail "install: site content preserved"; fi
 case "$(cat "$INST_PREFIX/etc/eda.conf")" in
     *"# site edit"*) pass "install: etc/eda.conf site edit preserved" ;;
     *) fail "install: etc/eda.conf site edit preserved" ;;
 esac
 
-# 24. --with-lsf-apps 幂等接入
+# 24. lsf-apps 幂等接入
 LSF_FAKE="$TMP_ROOT/lsf-conf"
 LSF_APP_FILE="$LSF_FAKE/lsbatch/cluster1/configdir/lsb.applications"
 mkdir -p "$LSF_FAKE/lsbatch/cluster1/configdir"
 printf '# stock template\n' > "$LSF_APP_FILE"
 INC_LINE="#INCLUDE \"$INST_PREFIX/etc/lsf/lsb.applications.eda\""
 cp "$LSF_APP_FILE" "$TMP_ROOT/stock-applications"
-LSF_ENVDIR="$LSF_FAKE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1
+LSF_ENVDIR="$LSF_FAKE" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps >/dev/null 2>&1
 inc_rc=$?
 assert_eq "0" "$inc_rc" "lsf-apps: first run succeeds"
 inc_count=$(grep -cF "$INC_LINE" "$LSF_APP_FILE")
@@ -1281,14 +1344,14 @@ if [ -f "$1" ] && [ ! -L "$1" ]; then
 else
     fail "lsf-apps: backup is regular file"
 fi
-LSF_ENVDIR="$LSF_FAKE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1
+LSF_ENVDIR="$LSF_FAKE" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps >/dev/null 2>&1
 inc_count2=$(grep -cF "$INC_LINE" "$LSF_APP_FILE")
 assert_eq "1" "$inc_count2" "lsf-apps: idempotent second run"
 bak_count=$(ls "$LSF_FAKE/lsbatch/cluster1/configdir/" | grep -c "lsb.applications.bak")
 if [ "$bak_count" -eq 1 ]; then pass "lsf-apps: backup created"; else fail "lsf-apps: backup created"; fi
 # 已存在时明确提示跳过，且不再生成新备份
 bak_count_before=$bak_count
-skip_out=$(LSF_ENVDIR="$LSF_FAKE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+skip_out=$(LSF_ENVDIR="$LSF_FAKE" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps 2>&1)
 assert_contains "已存在，跳过" "$skip_out" "lsf-apps: skip message"
 bak_count_after=$(ls "$LSF_FAKE/lsbatch/cluster1/configdir/" | grep -c "lsb.applications.bak")
 assert_eq "$bak_count_before" "$bak_count_after" "lsf-apps: skip leaves no new backup"
@@ -1299,7 +1362,7 @@ LSF_PERM_FILE="$LSF_PERM/lsbatch/cluster1/configdir/lsb.applications"
 mkdir -p "$LSF_PERM/lsbatch/cluster1/configdir"
 printf '# stock template\n' > "$LSF_PERM_FILE"
 chmod 664 "$LSF_PERM_FILE"
-(umask 077; LSF_ENVDIR="$LSF_PERM" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1)
+(umask 077; LSF_ENVDIR="$LSF_PERM" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps >/dev/null 2>&1)
 perm_rc=$?
 assert_eq "0" "$perm_rc" "lsf-apps: keep-perm run succeeds"
 assert_eq "664" "$(stat -c '%a' "$LSF_PERM_FILE")" "lsf-apps: target mode preserved"
@@ -1313,7 +1376,7 @@ else
     mkdir -p "$LSF_ROTGT/lsbatch/cluster1/configdir"
     printf '# stock template\n' > "$LSF_ROTGT_FILE"
     chmod 444 "$LSF_ROTGT_FILE"
-    rotgt_out=$(LSF_ENVDIR="$LSF_ROTGT" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+    rotgt_out=$(LSF_ENVDIR="$LSF_ROTGT" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps 2>&1)
     rotgt_rc=$?
     assert_eq "0" "$rotgt_rc" "lsf-apps: read-only target succeeds"
     assert_eq "$INC_LINE" "$(head -n 1 "$LSF_ROTGT_FILE")" "lsf-apps: read-only target include at top"
@@ -1322,7 +1385,7 @@ else
 fi
 
 # LSF_ENVDIR 缺失 → 报错
-noenv_out=$(env -u LSF_ENVDIR "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+noenv_out=$(env -u LSF_ENVDIR "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps 2>&1)
 noenv_rc=$?
 assert_eq "1" "$noenv_rc" "lsf-apps: missing LSF_ENVDIR fails"
 assert_contains "LSF_ENVDIR" "$noenv_out" "lsf-apps: missing LSF_ENVDIR message"
@@ -1332,7 +1395,7 @@ LSF_DRY="$TMP_ROOT/lsf-conf-dry"
 LSF_DRY_FILE="$LSF_DRY/lsbatch/cluster1/configdir/lsb.applications"
 mkdir -p "$LSF_DRY/lsbatch/cluster1/configdir"
 printf '# stock template\n' > "$LSF_DRY_FILE"
-dry_lsf_out=$(LSF_ENVDIR="$LSF_DRY" "$ROOT/install.sh" --prefix "$INST_PREFIX" --dry-run --with-lsf-apps 2>&1)
+dry_lsf_out=$(LSF_ENVDIR="$LSF_DRY" "$ROOT/install.sh" --prefix "$INST_PREFIX" --dry-run lsf-apps 2>&1)
 assert_contains "DRY-RUN: backup and prepend INCLUDE" "$dry_lsf_out" "lsf-apps: dry-run prints plan"
 if grep -qF "$INC_LINE" "$LSF_DRY_FILE"; then
     fail "lsf-apps: dry-run does not modify"
@@ -1344,7 +1407,7 @@ fi
 LSF_MISS="$TMP_ROOT/lsf-conf-miss"
 LSF_MISS_FILE="$LSF_MISS/lsbatch/cluster1/configdir/lsb.applications"
 mkdir -p "$LSF_MISS/lsbatch/cluster1/configdir"
-(umask 077; LSF_ENVDIR="$LSF_MISS" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1)
+(umask 077; LSF_ENVDIR="$LSF_MISS" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps >/dev/null 2>&1)
 assert_eq "0" "$?" "lsf-apps: missing applications file succeeds"
 assert_eq "$INC_LINE" "$(cat "$LSF_MISS_FILE")" "lsf-apps: missing applications file created"
 assert_eq "644" "$(stat -c '%a' "$LSF_MISS_FILE")" "lsf-apps: new file mode 644"
@@ -1352,7 +1415,7 @@ assert_eq "644" "$(stat -c '%a' "$LSF_MISS_FILE")" "lsf-apps: new file mode 644"
 # 多集群目录 → 拒绝并要求人工处理
 LSF_MULTI="$TMP_ROOT/lsf-conf-multi"
 mkdir -p "$LSF_MULTI/lsbatch/cluster1/configdir" "$LSF_MULTI/lsbatch/cluster2/configdir"
-multi_out=$(LSF_ENVDIR="$LSF_MULTI" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+multi_out=$(LSF_ENVDIR="$LSF_MULTI" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps 2>&1)
 multi_rc=$?
 assert_eq "1" "$multi_rc" "lsf-apps: multiple clusters fail"
 assert_contains "Handle multiple clusters manually" "$multi_out" "lsf-apps: multiple clusters message"
@@ -1360,7 +1423,7 @@ assert_contains "Handle multiple clusters manually" "$multi_out" "lsf-apps: mult
 # 无集群目录 → 明确提示未找到
 LSF_NONE="$TMP_ROOT/lsf-conf-none"
 mkdir -p "$LSF_NONE/lsbatch"
-none_out=$(LSF_ENVDIR="$LSF_NONE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+none_out=$(LSF_ENVDIR="$LSF_NONE" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps 2>&1)
 none_rc=$?
 assert_eq "1" "$none_rc" "lsf-apps: no cluster fails"
 assert_contains "No cluster configdir found under" "$none_out" "lsf-apps: no cluster message"
@@ -1371,7 +1434,7 @@ LSF_OTHER_FILE="$LSF_OTHER/lsbatch/cluster1/configdir/lsb.applications"
 mkdir -p "$LSF_OTHER/lsbatch/cluster1/configdir"
 printf '#INCLUDE "/other/path/lsb.applications.eda"\n# stock template\n' > "$LSF_OTHER_FILE"
 cp "$LSF_OTHER_FILE" "$TMP_ROOT/stock-applications-other"
-other_out=$(LSF_ENVDIR="$LSF_OTHER" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+other_out=$(LSF_ENVDIR="$LSF_OTHER" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps 2>&1)
 other_rc=$?
 assert_eq "1" "$other_rc" "lsf-apps: other-path include fails"
 assert_contains "different lsb.applications.eda path" "$other_out" "lsf-apps: other-path include message"
@@ -1388,7 +1451,7 @@ LSF_LC="$TMP_ROOT/lsf-conf-lc"
 LSF_LC_FILE="$LSF_LC/lsbatch/cluster1/configdir/lsb.applications"
 mkdir -p "$LSF_LC/lsbatch/cluster1/configdir"
 printf '#include "/other/path/lsb.applications.eda"\n# stock template\n' > "$LSF_LC_FILE"
-lc_out=$(LSF_ENVDIR="$LSF_LC" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+lc_out=$(LSF_ENVDIR="$LSF_LC" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps 2>&1)
 lc_rc=$?
 assert_eq "1" "$lc_rc" "lsf-apps: lowercase include fails"
 assert_eq "0" "$(grep -cF "$INC_LINE" "$LSF_LC_FILE")" "lsf-apps: lowercase include no second"
@@ -1397,7 +1460,7 @@ LSF_TAB="$TMP_ROOT/lsf-conf-tab"
 LSF_TAB_FILE="$LSF_TAB/lsbatch/cluster1/configdir/lsb.applications"
 mkdir -p "$LSF_TAB/lsbatch/cluster1/configdir"
 printf '#INCLUDE\t"/other/path/lsb.applications.eda"\n# stock template\n' > "$LSF_TAB_FILE"
-tab_out=$(LSF_ENVDIR="$LSF_TAB" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+tab_out=$(LSF_ENVDIR="$LSF_TAB" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps 2>&1)
 tab_rc=$?
 assert_eq "1" "$tab_rc" "lsf-apps: tab-separated include fails"
 assert_eq "0" "$(grep -cF "$INC_LINE" "$LSF_TAB_FILE")" "lsf-apps: tab-separated no second"
@@ -1409,7 +1472,7 @@ else
     LSF_RO="$TMP_ROOT/lsf-conf-ro"
     mkdir -p "$LSF_RO/lsbatch/cluster1/configdir"
     chmod 555 "$LSF_RO/lsbatch/cluster1/configdir"
-    ro_out=$(LSF_ENVDIR="$LSF_RO" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+    ro_out=$(LSF_ENVDIR="$LSF_RO" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps 2>&1)
     ro_rc=$?
     chmod 755 "$LSF_RO/lsbatch/cluster1/configdir"
     assert_eq "1" "$ro_rc" "lsf-apps: unwritable configdir fails"
@@ -1427,7 +1490,7 @@ else
     printf 'STALE NEW CONTENT\n' > "$STALE_DIR/lsb.applications.new"
     chmod 444 "$STALE_DIR/lsb.applications.new"
     cp "$STALE_DIR/lsb.applications.new" "$TMP_ROOT/stale-new-sentinel"
-    stale_out=$(LSF_ENVDIR="$LSF_STALE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+    stale_out=$(LSF_ENVDIR="$LSF_STALE" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps 2>&1)
     stale_rc=$?
     assert_eq "0" "$stale_rc" "lsf-apps: stale .new ignored"
     assert_eq "$INC_LINE" "$(head -n 1 "$STALE_DIR/lsb.applications")" "lsf-apps: stale .new target correct"
@@ -1445,7 +1508,7 @@ else
     printf '# stock template\n' > "$LINK_DIR/lsb.applications"
     printf 'LINK SENTINEL\n' > "$TMP_ROOT/link-sentinel"
     ln -s "$TMP_ROOT/link-sentinel" "$LINK_DIR/lsb.applications.new"
-    link_out=$(LSF_ENVDIR="$LSF_LINK" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps 2>&1)
+    link_out=$(LSF_ENVDIR="$LSF_LINK" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps 2>&1)
     link_rc=$?
     assert_eq "0" "$link_rc" "lsf-apps: .new symlink ignored"
     assert_eq "$INC_LINE" "$(head -n 1 "$LINK_DIR/lsb.applications")" "lsf-apps: .new symlink target correct"
@@ -1459,7 +1522,7 @@ RACE_DIR="$LSF_RACE/lsbatch/cluster1/configdir"
 mkdir -p "$RACE_DIR"
 printf '# stock template\n' > "$RACE_DIR/lsb.applications"
 printf 'RACE SENTINEL\n' > "$TMP_ROOT/race-sentinel"
-LSF_ENVDIR="$LSF_RACE" "$ROOT/install.sh" --prefix "$INST_PREFIX" --with-lsf-apps >/dev/null 2>&1 &
+LSF_ENVDIR="$LSF_RACE" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps >/dev/null 2>&1 &
 race_pid=$!
 race_now=$(date +%s)
 for s in -1 0 1 2 3 4 5; do
@@ -1489,11 +1552,76 @@ cp -a "$ROOT/bin" "$ROOT/lib" "$ROOT/modulefiles" "$ROOT/doc" "$ROOT/etc" "$ROOT
 mv "$SRC_NOLSF/etc/lsf/lsb.applications.eda" "$TMP_ROOT/nolsf-builtin.saved"
 LSF_NOLSF="$TMP_ROOT/lsf-conf-nolsf"
 mkdir -p "$LSF_NOLSF/lsbatch/cluster1/configdir"
-nolsf_out=$(LSF_ENVDIR="$LSF_NOLSF" "$SRC_NOLSF/install.sh" --prefix "$TMP_ROOT/inst-nolsf" --with-lsf-apps 2>&1)
+nolsf_out=$(LSF_ENVDIR="$LSF_NOLSF" "$SRC_NOLSF/install.sh" --prefix "$TMP_ROOT/inst-nolsf" lsf-apps 2>&1)
 nolsf_rc=$?
 mv "$TMP_ROOT/nolsf-builtin.saved" "$SRC_NOLSF/etc/lsf/lsb.applications.eda"
 assert_eq "1" "$nolsf_rc" "lsf-apps: missing builtin profile fails"
 assert_contains "Built-in profile missing" "$nolsf_out" "lsf-apps: missing builtin profile message"
+
+# 24.1 生成含 LSF 初始化的 eda.sh/eda.csh（lib/profile.sh）
+PROF_DIR="$TMP_ROOT/profile.d"
+PROF_LSF="$TMP_ROOT/profile-lsf"
+PROF_EDA="$TMP_ROOT/inst-profile"
+mkdir -p "$PROF_DIR" "$PROF_LSF/conf"
+printf 'export LSF_MARKER=fake-lsf-sh\n' > "$PROF_LSF/conf/profile.lsf"
+printf 'setenv LSF_MARKER fake-lsf-csh\n' > "$PROF_LSF/conf/cshrc.lsf"
+printf 'legacy-lsf-sh\n' > "$PROF_DIR/lsf.sh"
+printf 'legacy-lsf-csh\n' > "$PROF_DIR/lsf.csh"
+"$ROOT/install.sh" --prefix "$PROF_EDA" package >/dev/null 2>&1
+
+. "$ROOT/lib/profile.sh"
+prof_out=$(eda_write_profile "$PROF_DIR" "$PROF_EDA" "$PROF_LSF" 2>&1)
+prof_rc=$?
+assert_eq "0" "$prof_rc" "profile: generate exit code"
+if [ -f "$PROF_DIR/eda.sh" ] && [ -f "$PROF_DIR/eda.csh" ]; then
+    pass "profile: generated eda.sh/eda.csh"
+else
+    fail "profile: generated eda.sh/eda.csh"
+fi
+if sh -n "$PROF_DIR/eda.sh" 2>/dev/null; then pass "profile: eda.sh syntax"; else fail "profile: eda.sh syntax"; fi
+assert_contains "EDA_ROOT='$PROF_EDA'" "$(cat "$PROF_DIR/eda.sh")" "profile: EDA_ROOT embedded"
+assert_contains "$PROF_LSF/conf/profile.lsf" "$(cat "$PROF_DIR/eda.sh")" "profile: LSF source embedded"
+assert_contains '$EDA_ROOT/etc/profile.d/eda.sh' "$(cat "$PROF_DIR/eda.sh")" "profile: package profile sourced"
+assert_contains "$PROF_LSF/conf/cshrc.lsf" "$(cat "$PROF_DIR/eda.csh")" "profile: csh LSF source embedded"
+
+# 功能验证：source 后 EDA 环境与 LSF 均生效
+prof_env=$(env -i PATH=/usr/bin:/bin MODULEPATH=/existing sh -c '. "$1"; printf "%s|%s|%s" "$EDA_ROOT" "$LSF_MARKER" "$MODULEPATH"' sh "$PROF_DIR/eda.sh")
+assert_eq "$PROF_EDA|fake-lsf-sh|$PROF_EDA/site/modulefiles:$PROF_EDA/modulefiles:/existing" "$prof_env" "profile: sh loads EDA and LSF"
+
+# 旧 lsf.sh/lsf.csh 备份并停用
+set -- "$PROF_DIR"/lsf.sh.bak.*
+if [ -f "$1" ] && [ ! -e "$PROF_DIR/lsf.sh" ]; then pass "profile: lsf.sh backed up"; else fail "profile: lsf.sh backed up"; fi
+set -- "$PROF_DIR"/lsf.csh.bak.*
+if [ -f "$1" ] && [ ! -e "$PROF_DIR/lsf.csh" ]; then pass "profile: lsf.csh backed up"; else fail "profile: lsf.csh backed up"; fi
+
+# 重复执行幂等：不重复备份、不报错
+eda_write_profile "$PROF_DIR" "$PROF_EDA" "$PROF_LSF" >/dev/null 2>&1
+assert_eq "0" "$?" "profile: rerun exit code"
+set -- "$PROF_DIR"/lsf.sh.bak.*
+assert_eq "1" "$#" "profile: no duplicate lsf.sh backup"
+
+# csh 功能验证（可用时）
+if command -v csh >/dev/null 2>&1; then
+    csh_prof=$(csh -f <<EOF
+source "$PROF_DIR/eda.csh"
+echo "\$EDA_ROOT|\$LSF_MARKER|\$MODULEPATH"
+EOF
+)
+    assert_eq "$PROF_EDA|fake-lsf-csh|$PROF_EDA/site/modulefiles:$PROF_EDA/modulefiles" "$csh_prof" "profile: csh loads EDA and LSF"
+fi
+
+# 生成目录不存在 / 非法 root 拒绝
+bad_out=$(eda_write_profile "$TMP_ROOT/no-such-profile-dir" "$PROF_EDA" "$PROF_LSF" 2>&1)
+assert_eq "1" "$?" "profile: missing profile dir rejected"
+assert_contains "Profile directory does not exist" "$bad_out" "profile: missing profile dir message"
+bad_out=$("$ROOT/install.sh" --prefix "$TMP_ROOT/inst-bad" profile \
+    --eda-root relative < /dev/null 2>&1)
+assert_eq "2" "$?" "profile: relative EDA_ROOT rejected"
+assert_contains "absolute" "$bad_out" "profile: relative EDA_ROOT message"
+bad_out=$("$ROOT/install.sh" --prefix "$TMP_ROOT/inst-bad2" \
+    --profile-dir "$TMP_ROOT/x" < /dev/null 2>&1)
+assert_eq "2" "$?" "profile: --profile-dir removed"
+assert_contains "Unknown option" "$bad_out" "profile: --profile-dir removed message"
 
 # 25. eda-top 兼容基础版 LSF 10.1.0.0（nalloc_slot / 宽度-only 格式回退）
 # 假 bjobs 模拟基础版 10.1.0.0：拒绝 nreq_slot 与 mem:12:G，接受 LEGACY 格式
