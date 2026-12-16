@@ -36,7 +36,7 @@ endif
 if ( ! $?PATH ) then
     setenv PATH ""
 endif
-if ( "$PATH" !~ *"$EDA_ROOT/bin"* ) then
+if ( ":${PATH}:" !~ *":$EDA_ROOT/bin:"* ) then
     if ( "$PATH" == "" ) then
         setenv PATH "$EDA_ROOT/bin"
     else

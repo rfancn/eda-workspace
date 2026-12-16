@@ -47,10 +47,10 @@ _eda_run() {
         --profile)
             COMPREPLY=( $(compgen -W "$(_eda_comp_lsf_profiles)" -- "$cur") )
             return 0 ;;
-        -q|--queue)
+        --queue)
             COMPREPLY=( $(compgen -W "$(_eda_comp_lsf_queues)" -- "$cur") )
             return 0 ;;
-        -n|--cpu|-J|--name|-m|--module|-o|--log)
+        --cpu|--job-name|--log-dir|--memory|--module)
             return 0 ;;
     esac
 
@@ -58,7 +58,7 @@ _eda_run() {
     local i=1 seen_cmd=0
     while [ "$i" -lt "$COMP_CWORD" ]; do
         case "${COMP_WORDS[i]}" in
-            -n|--cpu|-q|--queue|-J|--name|-o|--log|--profile|-m|--module)
+            --cpu|--queue|--job-name|--log-dir|--profile|--memory|--module)
                 i=$((i + 1)) ;;
             -*) ;;
             *)
@@ -70,7 +70,7 @@ _eda_run() {
     if [ "$seen_cmd" -eq 0 ]; then
         case "$cur" in
             -*)
-                COMPREPLY=( $(compgen -W "-n --cpu -q --queue -J --name -o --log --profile -m --module --dry-run -h --help" -- "$cur") )
+                COMPREPLY=( $(compgen -W "--cpu --queue --job-name --log-dir --profile --memory --module --dry-run --help" -- "$cur") )
                 return 0 ;;
         esac
 

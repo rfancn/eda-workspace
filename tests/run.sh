@@ -117,13 +117,13 @@ for c in spectre virtuoso vcs; do
     chmod +x "$FAKEBIN/$c"
 done
 
-run_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run -n 16 -J testjob -o "$TMP_ROOT/logs" spectre input.scs)
+run_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run --cpu 16 --job-name testjob --log-dir "$TMP_ROOT/logs" spectre input.scs)
 assert_contains "-app 'spectre'" "$run_out" "eda-run: app profile"
 assert_contains "-n '16'" "$run_out" "eda-run: cpu"
 assert_contains "-J 'testjob'" "$run_out" "eda-run: job name"
 assert_contains "$TMP_ROOT/logs/testjob.%J.out" "$run_out" "eda-run: log path"
 
-run_profile_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run --profile spectre_highmem -o "$TMP_ROOT/logs" spectre input.scs)
+run_profile_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run --profile spectre_highmem --log-dir "$TMP_ROOT/logs" spectre input.scs)
 assert_contains "-app 'spectre_highmem'" "$run_profile_out" "eda-run: --profile overrides app profile"
 
 # 6. eda-submit 日志路径
@@ -137,7 +137,7 @@ assert_contains "$TMP_ROOT/submit-logs/job.sh.%J.out" "$submit_out" "eda-submit:
 assert_contains "$TMP_ROOT/submit-logs/job.sh.%J.err" "$submit_out" "eda-submit: err log"
 
 # 7. GUI 作业保护
-gui_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=virtuoso "$ROOT/bin/eda-run" --dry-run -J guidemo -o "$TMP_ROOT/logs" virtuoso 2>&1)
+gui_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=virtuoso "$ROOT/bin/eda-run" --dry-run --job-name guidemo --log-dir "$TMP_ROOT/logs" virtuoso 2>&1)
 gui_rc=$?
 assert_eq "1" "$gui_rc" "eda-run: GUI guard exit code"
 assert_contains "GUI application" "$gui_out" "eda-run: GUI guard message"
@@ -187,6 +187,10 @@ apps_rc=$?
 assert_eq "0" "$apps_rc" "eda-apps: init from MODULESHOME exit code"
 assert_contains "FAKE_AVAIL: avail cadence synopsys" "$apps_out" "eda-apps: init from MODULESHOME output"
 
+# eda-info 同样从 MODULESHOME 重建 module 函数后执行 module list
+info_mod_out=$(env -i PATH=/usr/bin:/bin EDA_ROOT="$ROOT" MODULESHOME="$TMP_ROOT/fake-modules" "$ROOT/bin/eda-info" 2>&1)
+assert_contains "FAKE_AVAIL: list" "$info_mod_out" "eda-info: module list rebuilt from MODULESHOME"
+
 apps_out=$(env -i PATH="$TMP_ROOT/emptybin" EDA_ROOT="$ROOT" "$ROOT/bin/eda-apps" 2>&1)
 apps_rc=$?
 assert_eq "1" "$apps_rc" "eda-apps: uninitialized modules exit code"
@@ -206,6 +210,16 @@ echo "\$MODULEPATH|\$PATH"
 EOF
 )
     assert_eq "/shared/eda/site/modulefiles:/shared/eda/modulefiles:/existing/modulefiles|/shared/eda/bin:/usr/bin:/bin" "$csh_out" "profile.d: csh idempotent"
+
+    # PATH 只含后缀诱饵（/opt/shared/eda/bin）时仍应补上真实 EDA bin
+    csh_decoy_out=$(csh -f <<EOF
+setenv EDA_ROOT /shared/eda
+setenv PATH /opt/shared/eda/bin:/usr/bin:/bin
+source "$ROOT/etc/profile.d/eda.csh"
+echo "\$PATH"
+EOF
+)
+    assert_eq "/shared/eda/bin:/opt/shared/eda/bin:/usr/bin:/bin" "$csh_decoy_out" "profile.d: csh PATH guard ignores suffix decoy"
 else
     echo "SKIP: csh not found"
 fi
@@ -405,14 +419,28 @@ notfound_rc=$?
 assert_eq "1" "$notfound_rc" "precheck: missing command exit"
 assert_contains "Command not found in PATH" "$notfound_out" "precheck: missing command message"
 
+# 短选项已移除：旧 bsub 风格短选项应报 Unknown option
+short_opt_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" -n 16 /bin/echo hi 2>&1)
+assert_eq "2" "$?" "options: short option rejected exit"
+assert_contains "Unknown option: -n" "$short_opt_out" "options: short option rejected message"
+
+# 选项值校验先于命令查找（非法 --cpu / --profile / --queue 返回 rc 2）
+early_opt_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" --cpu 0 definitely_missing_cmd 2>&1)
+assert_eq "2" "$?" "precheck: invalid cpu before command lookup"
+assert_contains "CPU must be >= 1" "$early_opt_out" "precheck: invalid cpu message"
+early_opt_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" --profile 'a b' definitely_missing_cmd 2>&1)
+assert_eq "2" "$?" "precheck: invalid profile before command lookup"
+early_opt_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" --queue 'a b' definitely_missing_cmd 2>&1)
+assert_eq "2" "$?" "precheck: invalid queue before command lookup"
+
 # profile 未定义 → 报错指路（fake bapp 对 generic 返回 No application profiles）
-noprof_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" -J t1 -o "$TMP_ROOT/logs" /bin/echo hi 2>&1)
+noprof_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" --job-name t1 --log-dir "$TMP_ROOT/logs" /bin/echo hi 2>&1)
 noprof_rc=$?
 assert_eq "1" "$noprof_rc" "precheck: undefined profile exit"
-assert_contains "not defined in LSF" "$noprof_out" "precheck: undefined profile message"
+assert_contains "Application profile 'generic' is not defined" "$noprof_out" "precheck: undefined profile message"
 
 # dry-run 输出完整命令：反斜杠/双引号/$ 字面量必须保真（printf 不得解释转义）
-bridge_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run -n 16 -J testjob -o "$TMP_ROOT/logs" /bin/echo "a b" "it's" 'd"q' 'a\cb' '\n' '$HOME' 2>&1)
+bridge_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run --cpu 16 --job-name testjob --log-dir "$TMP_ROOT/logs" /bin/echo "a b" "it's" 'd"q' 'a\cb' '\n' '$HOME' 2>&1)
 assert_contains "-app 'spectre'" "$bridge_out" "bridge: quoted app"
 assert_contains "-n '16'" "$bridge_out" "bridge: quoted cpu"
 assert_contains "'a b'" "$bridge_out" "bridge: space arg quoted"
@@ -458,12 +486,37 @@ cat > "$TMP_ROOT/no-bapp-bin/bsub" <<'EOF'
 echo "FAKE_BSUB: $*"
 EOF
 chmod +x "$TMP_ROOT/no-bapp-bin/bsub"
-nobapp_out=$(PATH="$TMP_ROOT/no-bapp-bin:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run -J nobapp -o "$TMP_ROOT/logs" /bin/echo hi 2>&1)
+nobapp_out=$(PATH="$TMP_ROOT/no-bapp-bin:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run --job-name nobapp --log-dir "$TMP_ROOT/logs" /bin/echo hi 2>&1)
 nobapp_rc=$?
 assert_eq "0" "$nobapp_rc" "bridge: dry-run works without bapp"
 
+# dry-run 不创建日志目录
+dry_nolog_dir="$TMP_ROOT/dry-nologs"
+dry_nolog_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run --log-dir "$dry_nolog_dir" /bin/echo hi 2>&1)
+assert_eq "0" "$?" "dry-run: exit without logdir"
+if [ -e "$dry_nolog_dir" ]; then fail "dry-run: log dir not created"; else pass "dry-run: log dir not created"; fi
+
+# --memory 用户侧数值单位为 G（无需写单位），内部换算为 MB 生成 bsub -R "rusage[mem=...]"
+mem_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run --memory 8 --log-dir "$TMP_ROOT/logs" /bin/echo hi 2>&1)
+assert_eq "0" "$?" "memory: dry-run exit"
+assert_contains "-R 'rusage[mem=8000]'" "$mem_out" "memory: rusage passed to bsub"
+assert_contains "Memory          : 8G (rusage[mem=8000])" "$mem_out" "memory: dry-run display shows GB"
+mem_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run --memory 1.5 --log-dir "$TMP_ROOT/logs" /bin/echo hi 2>&1)
+assert_eq "0" "$?" "memory: decimal GB exit"
+assert_contains "-R 'rusage[mem=1500]'" "$mem_out" "memory: decimal GB converted to MB"
+mem_bad_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" --memory 0 definitely_missing_cmd 2>&1)
+assert_eq "2" "$?" "memory: zero rejected exit"
+assert_contains "Invalid memory size" "$mem_bad_out" "memory: zero rejected message"
+mem_bad_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" --memory '8 G' definitely_missing_cmd 2>&1)
+assert_eq "2" "$?" "memory: invalid format rejected exit"
+mem_bad_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" --memory 8G definitely_missing_cmd 2>&1)
+assert_eq "2" "$?" "memory: unit suffix rejected exit"
+assert_contains "Memory unit is GB" "$mem_bad_out" "memory: unit suffix rejected message"
+mem_bad_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" --memory bad definitely_missing_cmd 2>&1)
+assert_eq "2" "$?" "memory: non-numeric rejected exit"
+
 # 空选项值快速失败（不得静默回退默认值）
-for opt in -n -q -J -o --profile; do
+for opt in --cpu --queue --job-name --log-dir --profile --memory; do
     empty_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" "$opt" "" /bin/echo hi 2>&1)
     empty_rc=$?
     assert_eq "2" "$empty_rc" "option: $opt empty value exit"
@@ -495,7 +548,7 @@ for a in "$@"; do i=$((i+1)); printf 'JOB_ARG%s=<%s>\n' "$i" "$a"; done
 echo "Job <12345> is submitted to queue <normal>."
 EOF
 chmod +x "$FAKEBIN/bsub"
-quote_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -J tq -o "$TMP_ROOT/logs" /bin/echo "a b" "it's" 'd"q' 'a\cb' '\n' '$HOME' 2>&1)
+quote_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --job-name tq --log-dir "$TMP_ROOT/logs" /bin/echo "a b" "it's" 'd"q' 'a\cb' '\n' '$HOME' 2>&1)
 quote_rc=$?
 assert_eq "0" "$quote_rc" "quote: bsub submit exit"
 assert_contains "JOB_ARGC=7" "$quote_out" "quote: bsub argc"
@@ -508,13 +561,13 @@ assert_contains 'JOB_ARG6=<\n>' "$quote_out" "quote: bsub backslash-n"
 assert_contains 'JOB_ARG7=<$HOME>' "$quote_out" "quote: bsub dollar literal"
 
 # eda-run 级映射集成：EDA_APP=verdi 上下文提交 simv → vcs 策略、不被 GUI 拦截
-simv_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/eda-run" -J simvjob -o "$TMP_ROOT/simv-logs" simv +test 2>&1)
+simv_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/eda-run" --job-name simvjob --log-dir "$TMP_ROOT/simv-logs" simv +test 2>&1)
 simv_rc=$?
 assert_eq "0" "$simv_rc" "resolve: simv under verdi submits"
 assert_contains "RAW_ARG2=<vcs>" "$simv_out" "resolve: simv maps to vcs profile"
 
 # -- 分隔符后按命令处理
-sep_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -o "$TMP_ROOT/sep-logs" -- /bin/echo hi 2>&1)
+sep_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --log-dir "$TMP_ROOT/sep-logs" -- /bin/echo hi 2>&1)
 sep_rc=$?
 assert_eq "0" "$sep_rc" "args: -- separator submits"
 assert_contains "JOB_ARG2=<hi>" "$sep_out" "args: -- separator passes command args"
@@ -530,6 +583,9 @@ EDA_ROOT="$ROOT" PATH="$TMP_ROOT/dot-bin:/usr/bin:/bin" sh -c '. "$EDA_ROOT/lib/
 assert_eq "0" "$?" "precheck: profile exact name accepted"
 EDA_ROOT="$ROOT" PATH="$TMP_ROOT/dot-bin:/usr/bin:/bin" sh -c '. "$EDA_ROOT/lib/common.sh"; eda_require_profile spectre.highmem' >/dev/null 2>&1
 assert_eq "1" "$?" "precheck: profile dot is literal"
+# bapp 返回 spectre_highmem 时，查询 spectre 不得误判为已定义
+EDA_ROOT="$ROOT" PATH="$TMP_ROOT/dot-bin:/usr/bin:/bin" sh -c '. "$EDA_ROOT/lib/common.sh"; eda_require_profile spectre' >/dev/null 2>&1
+assert_eq "1" "$?" "precheck: profile underscore suffix does not match"
 
 # 17. 提交反馈与审计
 cat > "$FAKEBIN/bsub" <<'EOF'
@@ -537,7 +593,7 @@ cat > "$FAKEBIN/bsub" <<'EOF'
 echo "Job <777> is submitted to queue <normal>."
 EOF
 chmod +x "$FAKEBIN/bsub"
-fb_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -J fb -o "$TMP_ROOT/fb-logs" /bin/echo hi 2>&1)
+fb_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --job-name fb --log-dir "$TMP_ROOT/fb-logs" /bin/echo hi 2>&1)
 fb_rc=$?
 assert_eq "0" "$fb_rc" "feedback: exit code passthrough"
 assert_contains "Job <777>" "$fb_out" "feedback: bsub output preserved"
@@ -560,7 +616,7 @@ echo "some LSF error" >&2
 exit 3
 EOF
 chmod +x "$FAKEBIN/bsub"
-fail_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -J ff -o "$TMP_ROOT/fb-logs" /bin/echo hi 2>&1)
+fail_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --job-name ff --log-dir "$TMP_ROOT/fb-logs" /bin/echo hi 2>&1)
 fail_rc=$?
 assert_eq "3" "$fail_rc" "feedback: failure exit passthrough"
 case "$fail_out" in *"Next steps"*) fail "feedback: no hints on failure" ;; *) pass "feedback: no hints on failure" ;; esac
@@ -572,7 +628,7 @@ echo "Job <555> is submitted to queue <normal>."
 exit 3
 EOF
 chmod +x "$FAKEBIN/bsub"
-gate_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -J gate -o "$TMP_ROOT/gate-logs" /bin/echo hi 2>&1)
+gate_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --job-name gate --log-dir "$TMP_ROOT/gate-logs" /bin/echo hi 2>&1)
 gate_rc=$?
 assert_eq "3" "$gate_rc" "gate: failure rc with Job line passthrough"
 case "$gate_out" in *"Next steps"*) fail "gate: no hints when rc!=0" ;; *) pass "gate: no hints when rc!=0" ;; esac
@@ -586,7 +642,7 @@ cat > "$FAKEBIN/bsub" <<'EOF'
 echo "Job <888> is submitted to queue <normal>."
 EOF
 chmod +x "$FAKEBIN/bsub"
-ro_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" -J ro -o "$TMP_ROOT/audit-logs" /bin/echo hi 2>&1)
+ro_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --job-name ro --log-dir "$TMP_ROOT/audit-logs" /bin/echo hi 2>&1)
 ro_rc=$?
 assert_eq "0" "$ro_rc" "audit: unwritable audit file does not block submission"
 assert_contains "eda-log -f 888" "$ro_out" "audit: hints still printed"
@@ -809,10 +865,18 @@ cat > "$FAKEBIN/bsub" <<'EOF'
 echo "FAKE_BSUB: $*"
 EOF
 chmod +x "$FAKEBIN/bsub"
-int_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -n 8 -- /bin/echo "a b" 2>&1)
+int_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --cpu 8 -- /bin/echo "a b" 2>&1)
 assert_contains "-Is" "$int_out" "interactive: -Is preserved"
 assert_contains "-n 8" "$int_out" "interactive: cpu"
 assert_contains "'a b'" "$int_out" "interactive: command quoted"
+int_mem_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --memory 4 -- /bin/echo hi 2>&1)
+assert_eq "0" "$?" "interactive: --memory exit"
+assert_contains "-R rusage[mem=4000]" "$int_mem_out" "interactive: --memory passes rusage"
+int_mem_shell=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" SHELL=/bin/bash "$ROOT/bin/eda-interactive" --memory 1.5 2>&1)
+assert_contains "-R rusage[mem=1500]" "$int_mem_shell" "interactive: --memory shell mode passes rusage"
+int_mem_bad=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --memory 0 -- /bin/echo hi 2>&1)
+assert_eq "2" "$?" "interactive: --memory invalid exit"
+assert_contains "Invalid memory size" "$int_mem_bad" "interactive: --memory invalid message"
 # GUI 上下文拦截：命令本身真实存在（/bin/echo），EDA_APP=verdi 触发 gui 策略
 int_gui_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/eda-interactive" -- /bin/echo hi 2>&1)
 int_gui_rc=$?
@@ -847,7 +911,7 @@ int_sep_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive"
 assert_contains "-Is" "$int_sep_out" "interactive: bare -- falls back to shell mode"
 
 # 空选项值快速失败（不得静默回退默认值）
-for opt in -n -q --profile; do
+for opt in --cpu --queue --profile --memory; do
     int_empty_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" "$opt" "" /bin/echo hi 2>&1)
     int_empty_rc=$?
     assert_eq "2" "$int_empty_rc" "interactive: $opt empty value exit"
@@ -880,8 +944,8 @@ assert_contains "-n 12" "$int_wire_out" "interactive: interactive cpu wired"
 assert_contains "-q night" "$int_wire_out" "interactive: interactive queue wired"
 assert_contains "-app generic" "$int_wire_out" "interactive: interactive app wired"
 
-# -n 0 / 非法 --profile → rc 2
-int_zero_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -n 0 -- /bin/echo hi 2>&1)
+# --cpu 0 / 非法 --profile → rc 2
+int_zero_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --cpu 0 -- /bin/echo hi 2>&1)
 assert_eq "2" "$?" "interactive: zero cpu exit"
 int_badapp_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --profile 'a b' -- /bin/echo hi 2>&1)
 assert_eq "2" "$?" "interactive: invalid app exit"
@@ -901,7 +965,7 @@ assert_contains "commands must follow '--'" "$int_bare_out" "interactive: bare c
 int_help_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --help 2>&1)
 assert_eq "0" "$?" "interactive: --help exit"
 assert_contains "Usage:" "$int_help_out" "interactive: --help usage"
-assert_contains "-h, --help" "$int_help_out" "interactive: --help lists -h"
+assert_contains "--help" "$int_help_out" "interactive: --help lists --help"
 
 # shell 模式遵守 SHELL 覆盖
 int_shell_override=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" SHELL=/bin/sh "$ROOT/bin/eda-interactive" 2>&1)
@@ -945,7 +1009,8 @@ AUTO_CMD="$TMP_ROOT/auto-cmdpath"
 mkdir -p "$AUTO_MODHOME/init" "$AUTO_MODBIN" "$AUTO_BIN" "$AUTO_PRELOAD"
 printf '#!/bin/sh\nexit 0\n' > "$AUTO_MODBIN/spectre"
 printf '#!/bin/sh\nexit 0\n' > "$AUTO_PRELOAD/spectre"
-chmod +x "$AUTO_MODBIN/spectre" "$AUTO_PRELOAD/spectre"
+printf '#!/bin/sh\nexit 0\n' > "$AUTO_MODBIN/custom_sim"
+chmod +x "$AUTO_MODBIN/spectre" "$AUTO_PRELOAD/spectre" "$AUTO_MODBIN/custom_sim"
 cat > "$AUTO_MODHOME/init/sh" <<EOF
 module() {
     case "\$1" in
@@ -994,6 +1059,18 @@ auto_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA
 assert_eq "0" "$?" "autoload: dry-run exit"
 assert_contains "cadence/spectre/23.1 (auto-loaded)" "$auto_out" "autoload: apps.d default module"
 assert_contains "$AUTO_MODBIN/spectre" "$auto_out" "autoload: resolved command path"
+auto_dry_last=$(printf '%s\n' "$auto_out" | tail -n 1)
+assert_contains "'$AUTO_MODBIN/spectre'" "$auto_dry_last" "autoload: dry-run uses resolved command path"
+
+# 命令未映射到 apps.d 时，--module 设置的 EDA_APP 应在加载 module 后生效
+custom_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" --dry-run --module cadence/spectre/23.1 custom_sim arg 2>&1)
+assert_eq "0" "$?" "autoload: --module policy exit"
+assert_contains "LSF Application : spectre" "$custom_out" "autoload: --module apps.d profile"
+assert_contains "CPU             : 8" "$custom_out" "autoload: --module apps.d cpu"
+
+int_custom_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --module cadence/spectre/23.1 -- custom_sim arg 2>&1)
+assert_eq "0" "$?" "autoload: interactive --module policy exit"
+assert_contains "-app spectre" "$int_custom_out" "autoload: interactive --module apps.d profile"
 
 rm -f "$AUTO_CMD"
 auto_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" spectre input.scs 2>&1)
@@ -1515,6 +1592,24 @@ assert_contains "已存在，跳过" "$skip_out" "lsf-apps: skip message"
 bak_count_after=$(ls "$LSF_FAKE/lsbatch/cluster1/configdir/" | grep -c "lsb.applications.bak")
 assert_eq "$bak_count_before" "$bak_count_after" "lsf-apps: skip leaves no new backup"
 
+# 被注释的 #INCLUDE（##INCLUDE / # #INCLUDE）不算已安装，应插入生效指令
+LSF_CMT="$TMP_ROOT/lsf-conf-comment"
+LSF_CMT_FILE="$LSF_CMT/lsbatch/cluster1/configdir/lsb.applications"
+mkdir -p "$LSF_CMT/lsbatch/cluster1/configdir"
+printf '#%s\n# stock template\n' "$INC_LINE" > "$LSF_CMT_FILE"
+cmt_out=$(LSF_ENVDIR="$LSF_CMT" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps 2>&1)
+assert_eq "0" "$?" "lsf-apps: commented include still installs"
+assert_eq "$INC_LINE" "$(head -n 1 "$LSF_CMT_FILE")" "lsf-apps: commented include active line at top"
+assert_contains "# stock template" "$(cat "$LSF_CMT_FILE")" "lsf-apps: commented include stock preserved"
+
+LSF_CMT2="$TMP_ROOT/lsf-conf-comment2"
+LSF_CMT2_FILE="$LSF_CMT2/lsbatch/cluster1/configdir/lsb.applications"
+mkdir -p "$LSF_CMT2/lsbatch/cluster1/configdir"
+printf '# #INCLUDE "/other/lsb.applications.eda"\n# stock\n' > "$LSF_CMT2_FILE"
+cmt2_out=$(LSF_ENVDIR="$LSF_CMT2" "$ROOT/install.sh" --prefix "$INST_PREFIX" lsf-apps 2>&1)
+assert_eq "0" "$?" "lsf-apps: commented other include not rejected"
+assert_eq "$INC_LINE" "$(head -n 1 "$LSF_CMT2_FILE")" "lsf-apps: commented other include inserted"
+
 # 重装保留目标文件 mode/owner：umask 077 下也不应退化为 600
 LSF_PERM="$TMP_ROOT/lsf-conf-perm"
 LSF_PERM_FILE="$LSF_PERM/lsbatch/cluster1/configdir/lsb.applications"
@@ -1886,13 +1981,15 @@ EOF
     assert_contains "--profile" "$comp_out" "completion: option prefix"
     comp_out=$(comp_reply 2 eda-run --profile sp)
     assert_contains "spectre_highmem" "$comp_out" "completion: profile values"
-    comp_out=$(comp_reply 2 eda-run -q no)
+    comp_out=$(comp_reply 2 eda-run --queue no)
     assert_contains "normal" "$comp_out" "completion: queue values"
-    comp_out=$(comp_reply 2 eda-run -n 8)
-    assert_eq "" "$comp_out" "completion: option value no commands"
+    comp_out=$(comp_reply 2 eda-run --cpu 8)
+    assert_eq "" "$comp_out" "completion: cpu value no commands"
+    comp_out=$(comp_reply 2 eda-run --memory 8)
+    assert_eq "" "$comp_out" "completion: memory value no commands"
     comp_out=$(comp_reply 2 eda-run spectre in)
     assert_eq "" "$comp_out" "completion: args fall back to default"
-    comp_out=$(comp_reply 3 eda-run -n 8 sp)
+    comp_out=$(comp_reply 3 eda-run --cpu 8 sp)
     assert_contains "spectre" "$comp_out" "completion: command after option value"
     comp_out=$(comp_reply 2 eda-run -- sp)
     assert_contains "spectre" "$comp_out" "completion: command after double dash"

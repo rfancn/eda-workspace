@@ -15,6 +15,7 @@ QUEUE=""
 JOB_NAME=""
 LOG_OVERRIDE=""
 APP_OVERRIDE=""
+MEMORY_OVERRIDE=""
 MODULE_OVERRIDE=""
 DRY_RUN=0
 
@@ -24,37 +25,38 @@ Usage:
   eda-run [options] command [arguments...]
 
 Options:
-  -n, --cpu N       CPU cores
-  -q, --queue NAME  LSF queue
-  -J, --name NAME   Job name
-  -o, --log DIR     Log directory
-      --profile NAME  Override LSF application profile (default: from app policy)
-  -m, --module NAME Load this module for the submission
-      --dry-run     Print copy-pasteable bsub command
-  -h, --help        Show help
+  --cpu N            Number of CPU slots (default: app policy)
+  --queue NAME       Submit queue (default: from application profile)
+  --job-name NAME    Job name (default: command basename)
+  --log-dir DIR      Log directory (default: EDA_LOG_DIR or logs)
+  --profile PROFILE  Override application profile (default: app policy)
+  --memory GB        Memory size in GB, number only, e.g. 8 (default: from application profile; 1G = 1000MB)
+  --module MODULE    Load this module for the submission (default: app default module)
+  --dry-run          Print the bsub command without submitting
+  --help             Show help
 
 Examples:
   eda-run spectre input.scs
-  eda-run -n 16 spectre input.scs
-  eda-run -m cadence/spectre/23.1 spectre input.scs
+  eda-run --cpu 16 --memory 8 spectre input.scs
+  eda-run --module cadence/spectre/23.1 spectre input.scs
 EOF
 }
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        -n|--cpu)
+        --cpu)
             [ $# -ge 2 ] || { usage; exit 2; }
             [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             NCPU_OVERRIDE=$2; shift 2 ;;
-        -q|--queue)
+        --queue)
             [ $# -ge 2 ] || { usage; exit 2; }
             [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             QUEUE=$2; shift 2 ;;
-        -J|--name)
+        --job-name)
             [ $# -ge 2 ] || { usage; exit 2; }
             [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             JOB_NAME=$2; shift 2 ;;
-        -o|--log)
+        --log-dir)
             [ $# -ge 2 ] || { usage; exit 2; }
             [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             LOG_OVERRIDE=$2; shift 2 ;;
@@ -62,13 +64,17 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || { usage; exit 2; }
             [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             APP_OVERRIDE=$2; shift 2 ;;
-        -m|--module)
+        --memory)
+            [ $# -ge 2 ] || { usage; exit 2; }
+            [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
+            MEMORY_OVERRIDE=$2; shift 2 ;;
+        --module)
             [ $# -ge 2 ] || { usage; exit 2; }
             [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             MODULE_OVERRIDE=$2; shift 2 ;;
         --dry-run)
             DRY_RUN=1; shift ;;
-        -h|--help)
+        --help)
             usage; exit 0 ;;
         --)
             shift; break ;;
@@ -89,27 +95,43 @@ if [ -z "$1" ]; then
     exit 2
 fi
 
+# 用户显式传入的选项值先校验（失败不进入应用解析 / module 加载）
+[ -z "$NCPU_OVERRIDE" ] || eda_validate_cpu "$NCPU_OVERRIDE"
+[ -z "$APP_OVERRIDE" ] || eda_validate_profile "$APP_OVERRIDE"
+[ -z "$QUEUE" ] || eda_validate_queue "$QUEUE"
+MEMORY_MB=""
+if [ -n "$MEMORY_OVERRIDE" ]; then
+    MEMORY_MB=$(eda_memory_to_mb "$MEMORY_OVERRIDE") || exit 2
+fi
+
 # 策略跟命令走：按命令名解析应用，解析不到回退 EDA_APP（module 上下文）
 EDA_RESOLVED_APP=$(eda_resolve_app "$(basename "$1")")
 if [ -n "$EDA_RESOLVED_APP" ]; then
     EDA_APP=$EDA_RESOLVED_APP
 fi
 
-# 读取站点策略配置（必须在应用解析之后）
 if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
     eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
-. "$EDA_ROOT/lib/config.sh"
 
-# module 自动加载：--module 总是加载；否则仅在命令不在 PATH 时加载应用默认 module
+# 自动加载判断只需探测默认 module；在子 shell 加载配置，避免用旧 EDA_APP 污染当前环境
+EDA_DEFAULT_MODULE_PROBE=""
+if [ -z "$MODULE_OVERRIDE" ] && ! command -v "$1" >/dev/null 2>&1; then
+    EDA_DEFAULT_MODULE_PROBE=$(
+        . "$EDA_ROOT/lib/config.sh"
+        printf '%s' "${EDA_DEFAULT_MODULE:-}"
+    )
+fi
+
+# module 加载：--module 总是加载；否则仅在命令不在 PATH 时加载应用默认 module
 MODULE_SELECTED=""
 MODULE_AUTO=0
 if [ -n "$MODULE_OVERRIDE" ]; then
     eda_validate_module "$MODULE_OVERRIDE"
     MODULE_SELECTED=$MODULE_OVERRIDE
-elif ! command -v "$1" >/dev/null 2>&1 && [ -n "${EDA_DEFAULT_MODULE:-}" ]; then
-    eda_validate_module "$EDA_DEFAULT_MODULE"
-    MODULE_SELECTED=$EDA_DEFAULT_MODULE
+elif [ -n "$EDA_DEFAULT_MODULE_PROBE" ]; then
+    eda_validate_module "$EDA_DEFAULT_MODULE_PROBE"
+    MODULE_SELECTED=$EDA_DEFAULT_MODULE_PROBE
     MODULE_AUTO=1
 fi
 
@@ -122,6 +144,13 @@ if [ -n "$MODULE_SELECTED" ]; then
         eda_die "Module '$MODULE_SELECTED' set EDA_APP=$EDA_APP, expected $EDA_RESOLVED_APP."
     fi
 fi
+# 命令解析出的应用优先；未解析到时沿用 module 设置的 EDA_APP 上下文
+if [ -n "$EDA_RESOLVED_APP" ]; then
+    EDA_APP=$EDA_RESOLVED_APP
+fi
+
+# 读取站点策略配置：必须在应用解析与 module 加载之后，按最终 EDA_APP 求值
+. "$EDA_ROOT/lib/config.sh"
 
 if ! command -v "$1" >/dev/null 2>&1; then
     eda_error "Command not found in PATH: $1"
@@ -177,18 +206,30 @@ if [ "$DRY_RUN" -eq 0 ]; then
     eda_require_profile "$APP"
 fi
 
-eda_prepare_logdir "$LOG_DIR"
-
 # 命令参数安全转义：bsub 拼接后经 sh -c 解析还原为原始 argv
+# dry-run 的命令词用解析后的绝对路径，保证复制到未加载 module 的 shell 中可直接执行
 CMD_QUOTED=""
+CMD_QUOTED_DRY=""
+_eda_first_arg=1
 for _arg in "$@"; do
     if [ -n "$CMD_QUOTED" ]; then
         CMD_QUOTED="$CMD_QUOTED $(eda_quote "$_arg")"
     else
         CMD_QUOTED=$(eda_quote "$_arg")
     fi
+    if [ "$_eda_first_arg" -eq 1 ]; then
+        _dry_arg=$COMMAND_PATH
+        _eda_first_arg=0
+    else
+        _dry_arg=$_arg
+    fi
+    if [ -n "$CMD_QUOTED_DRY" ]; then
+        CMD_QUOTED_DRY="$CMD_QUOTED_DRY $(eda_quote "$_dry_arg")"
+    else
+        CMD_QUOTED_DRY=$(eda_quote "$_dry_arg")
+    fi
 done
-unset _arg
+unset _arg _dry_arg _eda_first_arg
 
 # 组装 bsub 选项（选项值以 argv 传递，不经 shell 二次解析，无需转义）
 set -- \
@@ -201,12 +242,19 @@ set -- \
 if [ -n "$QUEUE" ]; then
     set -- -q "$QUEUE" "$@"
 fi
+if [ -n "$MEMORY_MB" ]; then
+    # 命令行 -R 覆盖 application profile 的 RES_REQ
+    set -- -R "rusage[mem=$MEMORY_MB]" "$@"
+fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
     # POSIX echo 在 dash 下会解释反斜杠（\c 截断、\n 转义），必须用 printf 原样输出
     printf '%s\n' "LSF Application : $APP"
     printf '%s\n' "Queue           : ${QUEUE:-Profile default}"
     printf '%s\n' "CPU             : $NCPU"
+    if [ -n "$MEMORY_MB" ]; then
+        printf '%s\n' "Memory          : ${MEMORY_OVERRIDE}G (rusage[mem=$MEMORY_MB])"
+    fi
     if [ -n "$MODULE_DISPLAY" ]; then
         printf '%s\n' "Module          : $MODULE_DISPLAY"
     fi
@@ -222,12 +270,17 @@ if [ "$DRY_RUN" -eq 1 ]; then
         BSUB_LINE="$BSUB_LINE $1 $(eda_quote "$2")"
         shift 2
     done
-    printf '%s\n' "$BSUB_LINE $(eda_quote "$CMD_QUOTED")"
+    printf '%s\n' "$BSUB_LINE $(eda_quote "$CMD_QUOTED_DRY")"
     exit 0
 fi
 
+eda_prepare_logdir "$LOG_DIR"
+
 echo "Submitting EDA job..."
 echo "Application: $APP"
+if [ -n "$MEMORY_MB" ]; then
+    echo "Memory: ${MEMORY_OVERRIDE}G (rusage[mem=$MEMORY_MB])"
+fi
 if [ -n "$MODULE_DISPLAY" ]; then
     echo "Module: $MODULE_DISPLAY"
 fi

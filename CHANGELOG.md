@@ -6,12 +6,24 @@
 
 ### Added
 
-- Bash Tab 补全（`etc/completions/eda.bash`）：`eda-run` 第一个位置参数补齐 `etc/apps.d` 声明的命令（如 `spectre`、`simv`）与 PATH 命令，选项名及 `--profile`、`-q`（分别来自 `bapp -l`、`bqueues`）取值补全；`install.sh` 随包部署，交互 Bash 登录后自动加载
+- Bash Tab 补全（`etc/completions/eda.bash`）：`eda-run` 第一个位置参数补齐 `etc/apps.d` 声明的命令（如 `spectre`、`simv`）与 PATH 命令，选项名及 `--profile`、`--queue`（分别来自 `bapp -l`、`bqueues`）取值补全；`install.sh` 随包部署，交互 Bash 登录后自动加载
+- `eda-run` / `eda-interactive` 新增 `--memory N`（单位为 G，只填数字如 `8`；按 1G = 1000MB 换算为 `bsub -R "rusage[mem=8000]"`）覆盖 Application Profile 默认内存请求
 
 ### Changed
 
-- `eda-run` / `eda-interactive` 的 `--app` 选项更名为 `--profile`，明确其语义为覆盖 LSF application profile；不再接受旧名 `--app`
-- `--profile` 未在 LSF 定义时，错误提示补充 `bapp -l` 查询可用 profile
+- `eda-run` / `eda-interactive` 选项统一为自解释长选项，去掉 bsub 风格短选项 `-n` / `-q` / `-J` / `-o` / `-m`；`--name` 改为 `--job-name`、`--log` 改为 `--log-dir`、`--app` 改为 `--profile`（对用户统一使用 profile 概念，不暴露 LSF 命名）
+- `--profile` 未定义时，错误提示补充 `bapp -l` 查询可用 profile
+
+### Fixed
+
+- `eda-run` / `eda-interactive` 改为在 module 加载后按最终 `EDA_APP` 加载应用配置，`--module` 显式指定的 module 策略不再被忽略
+- `eda-run --dry-run` 不再创建日志目录；末行命令词使用解析后的绝对路径，可直接复制到未加载 module 的 shell 执行
+- profile 预检与 `eda-resources` 改为完整名称精确匹配，`spectre` 不再误命中 `spectre.highmem` / `spectre-old`
+- `eda-run` / `eda-interactive` 在命令查找与 module 加载前校验用户传入的 `--cpu` / `--queue` / `--profile` / `--memory`
+- `eda-info` 在 `MODULESHOME` 可用时重建 `module` 函数以显示已加载模块
+- `install.sh lsf-apps` 不再把被注释的 `##INCLUDE` / `# #INCLUDE` 视为已安装
+- C Shell profile 的 PATH 判断锚定分隔符，避免后缀路径误判；含空格 PATH 不再触发表达式错误
+- 修正 CI ShellCheck 路径（`lib/eda/*.sh` → `lib/*.sh`）与过时的 `install.sh --with-lsf-apps` / `--with-profile` 提示
 
 ## [1.2.0] - 2026-12-10
 

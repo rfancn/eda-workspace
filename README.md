@@ -112,7 +112,7 @@ C Shell 对应 `source "$EDA_ROOT/etc/profile.d/eda.csh"` 和 `/opt/lsf/conf/csh
 eda-run spectre input.scs
 
 # 指定本次使用的版本
-eda-run -m cadence/spectre/23.2 spectre input.scs
+eda-run --module cadence/spectre/23.2 spectre input.scs
 
 eda-jobs
 eda-log 12345
@@ -123,7 +123,7 @@ eda-log 12345
 交互式资源：
 
 ```sh
-eda-interactive -n 8
+eda-interactive --cpu 8
 ```
 
 实时查看作业资源：

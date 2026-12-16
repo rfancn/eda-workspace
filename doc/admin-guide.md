@@ -249,10 +249,10 @@ Modulefile 只负责环境和软件路径，不设置默认策略：
 EDA_DEFAULT_NCPU=${EDA_DEFAULT_NCPU:-16}
 ```
 
-修改后下一次执行 `eda-run` 即生效，不需要重新 `module load`。用户仍可通过 `-n` 覆盖：
+修改后下一次执行 `eda-run` 即生效，不需要重新 `module load`。用户仍可通过 `--cpu` 覆盖：
 
 ```sh
-eda-run -n 32 spectre input.scs
+eda-run --cpu 32 spectre input.scs
 ```
 
 应用策略变量的语义：
@@ -273,7 +273,7 @@ eda-run -n 32 spectre input.scs
 `eda-run` 和 `eda-interactive --` 命令模式支持自动加载：
 
 - 命令已在 `PATH`：直接提交，尊重用户当前加载的 module。
-- 命令缺失：加载 `etc/apps.d/<app>.conf` 的 `EDA_DEFAULT_MODULE`；`-m/--module` 显式指定时总是加载并优先。
+- 命令缺失：加载 `etc/apps.d/<app>.conf` 的 `EDA_DEFAULT_MODULE`；`--module` 显式指定时总是加载并优先。
 - 加载后再次 `command -v` 校验；module 加载失败、命令仍缺失、或 modulefile 设置的 `EDA_APP` 与命令解析出的应用不一致时，拒绝提交。
 - 提交与 `--dry-run` 输出 `Module` / `Command`（绝对路径），便于确认实际执行版本。
 - 非登录 Shell 没有 `MODULEPATH` 时，wrapper 会自动补入 `$EDA_ROOT/site/modulefiles` 和 `$EDA_ROOT/modulefiles`，与 `profile.d` 的顺序一致。
@@ -286,7 +286,7 @@ eda-run -n 32 spectre input.scs
 EDA_DEFAULT_MODULE=${EDA_DEFAULT_MODULE:-cadence/spectre/23.1}
 ```
 
-站点升级软件版本时同步修改这一行；用户环境变量可临时覆盖，或使用 `--module` 只影响一次提交。`eda-submit` 和 `eda-interactive` 无 `--` 的 Shell 模式不自动加载（没有命令名可推断应用）；Shell 模式仅支持 `-m/--module` 设置启动环境。
+站点升级软件版本时同步修改这一行；用户环境变量可临时覆盖，或使用 `--module` 只影响一次提交。`eda-submit` 和 `eda-interactive` 无 `--` 的 Shell 模式不自动加载（没有命令名可推断应用）；Shell 模式仅支持 `--module` 设置启动环境。
 
 `eda-top` 的 `MEM_REQ` 是 LSF 报告的内存请求值，不是实际使用量；其每槽/整作业语义取决于 `RESOURCE_RESERVE_PER_SLOT`。
 
@@ -340,10 +340,10 @@ Virtuoso 和 Verdi 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由 `etc/apps.d/virtuo
    module avail <vendor> <app>
    module load <vendor>/<app>/<version>
    eda-resources
-   eda-run --dry-run -J test <command> <args>
+   eda-run --dry-run --job-name test <command> <args>
    ```
 
-注意：不要把默认 CPU、队列等策略写进 Modulefile；它们属于 `etc/apps.d`。内存需求由 LSF Application Profile 的 `RES_REQ` 管理。
+注意：不要把默认 CPU、队列等策略写进 Modulefile；它们属于 `etc/apps.d`。内存需求默认由 LSF Application Profile 的 `RES_REQ` 管理，用户可用 `--memory` 临时覆盖。
 
 ## 5. LSF Application Profile 部署
 
@@ -446,7 +446,7 @@ bapp -l spectre
 
 - `mem=2000` 只是示例，实际语义取决于 `RESOURCE_RESERVE_PER_SLOT`、资源单位和队列配置。
 - `-app` 不会自动分配 CPU，CPU 数量仍需通过 `-n` 或集群默认策略控制。
-- `eda-run` / `eda-interactive` 不直接接受内存参数（`-m/--module` 用于 module，不是内存）；内存需求统一由 Application Profile 的 `RES_REQ` 和队列策略管理。
+- `eda-run` / `eda-interactive` 的 `--memory N` 以 G 为单位（只填数字，1G = 1000MB），换算后追加 `bsub -R "rusage[mem=<N*1000>]"`，覆盖 Application Profile 的默认 `RES_REQ`；长期资源管理仍建议通过固定 Profile 与队列策略完成。
 - `eda-run` 在非 dry-run 提交前会检查 profile 是否已定义（`bapp` 可用时）；未定义时提示管理员按本节部署，或重新运行 `install.sh`（默认接入）。
 
 ### 5.4 eda-top 的资源字段
@@ -512,7 +512,7 @@ chmod -R g+w,o-w /shared/eda/etc/eda.conf /shared/eda/etc/apps.d /shared/eda/sit
 - 如果由 EDA 管理员而非 root 维护，可把所有包属目录设为 `edaadmin:eda`，并保持组写权限仅限管理员组；普通用户组不要有写权限。
 - `/shared/cad` 是软件安装目录，普通用户只读、只执行。
 - 日志目录属于用户工程目录，由项目所有者在 `/shared/workspace/<user>/.../logs` 下写入。
-- 对 `eda-run` 的 `--profile`、队列和日志路径增加白名单校验后再用于生产。
+- 对 `eda-run` 的 `--profile`、`--memory`、队列和日志路径增加白名单校验后再用于生产。
 - 不要把 `/shared/eda/bin` 或 `modulefiles` 放在用户可写的路径中。
 
 ## 8. 生产环境注意事项

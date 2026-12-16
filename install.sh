@@ -299,14 +299,16 @@ if [ "$MODE" = full ] || [ "$MODE" = lsf-apps ]; then
     fi
     LSB_APP_FILE="$1/lsb.applications"
     INCLUDE_LINE="#INCLUDE \"$PREFIX/etc/lsf/lsb.applications.eda\""
+    _include_path_re=$(printf '%s' "$PREFIX/etc/lsf/lsb.applications.eda" | sed 's/\./\\./g')
     # 非 dry-run 时内置 profile 必须已落盘，否则 include 指向不存在的文件
     if [ "$DRY_RUN" -eq 0 ] && [ ! -f "$PREFIX/etc/lsf/lsb.applications.eda" ]; then
         echo "ERROR: Built-in profile missing: $PREFIX/etc/lsf/lsb.applications.eda" >&2
         exit 1
     fi
-    if [ -f "$LSB_APP_FILE" ] && grep -qF "$INCLUDE_LINE" "$LSB_APP_FILE"; then
+    # 只认行首生效的 #INCLUDE 指令；被注释的 ##INCLUDE / # #INCLUDE 不算已安装
+    if [ -f "$LSB_APP_FILE" ] && grep -Eq "^[[:space:]]*#INCLUDE[[:space:]]+\"${_include_path_re}\"[[:space:]]*$" "$LSB_APP_FILE"; then
         echo "已存在，跳过: $INCLUDE_LINE"
-    elif [ -f "$LSB_APP_FILE" ] && grep -qi '#include[[:space:]].*lsb\.applications\.eda' "$LSB_APP_FILE"; then
+    elif [ -f "$LSB_APP_FILE" ] && grep -Eqi '^[[:space:]]*#INCLUDE[[:space:]].*lsb\.applications\.eda' "$LSB_APP_FILE"; then
         # 已指向其他路径的 profile：拒绝重复定义，交人工处理
         echo "ERROR: $LSB_APP_FILE already includes a different lsb.applications.eda path." >&2
         echo "检测到异路径 #INCLUDE，请人工确认后处理，避免重复定义。" >&2

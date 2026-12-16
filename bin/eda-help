@@ -14,13 +14,13 @@ Environment:
 
 Job Submission:
   eda-run spectre input.scs
-  eda-run -n 16 spectre input.scs
-  eda-run -m cadence/spectre/23.1 spectre input.scs
+  eda-run --cpu 16 spectre input.scs
+  eda-run --module cadence/spectre/23.1 spectre input.scs
   eda-submit run_simulation.sh
 
 Interactive:
   eda-interactive
-  eda-interactive -n 8
+  eda-interactive --cpu 8
 
 Job Management:
   eda-jobs

@@ -19,4 +19,4 @@ jobs:
         run: sh tests/run.sh
 
       - name: ShellCheck
-        run: shellcheck -S error bin/* lib/eda/*.sh etc/profile.d/eda.sh install.sh tests/run.sh
+        run: shellcheck -S error bin/* lib/*.sh etc/profile.d/eda.sh install.sh tests/run.sh

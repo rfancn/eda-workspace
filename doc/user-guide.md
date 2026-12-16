@@ -62,13 +62,15 @@ eda-run [options] command [arguments...]
 
 | 参数 | 含义 | 默认值 |
 | --- | --- | --- |
-| `-n, --cpu` | CPU 数量 | `etc/apps.d` 中的默认值 |
-| `-q, --queue` | 队列 | Application Profile |
-| `-J, --name` | 作业名称 | 自动识别 |
-| `-o, --log` | 日志目录 | `EDA_LOG_DIR`（默认 `logs`） |
-| `-m, --module` | 本次提交使用的 module（总是加载） | 命令缺失时用 `EDA_DEFAULT_MODULE` |
+| `--cpu` | CPU 数量 | `etc/apps.d` 中的默认值 |
+| `--queue` | 队列 | Application Profile |
+| `--job-name` | 作业名称 | 自动识别 |
+| `--log-dir` | 日志目录 | `EDA_LOG_DIR`（默认 `logs`） |
+| `--profile` | 覆盖 Application Profile | 命令对应应用的默认 Profile |
+| `--memory` | 内存大小，单位 G（只填数字，如 `8`；内部换算为 `bsub -R "rusage[mem=8000]"`） | Application Profile 的 `RES_REQ` |
+| `--module` | 本次提交使用的 module（总是加载） | 命令缺失时用 `EDA_DEFAULT_MODULE` |
 | `--dry-run` | 只显示提交命令 | 关闭 |
-| `-h, --help` | 帮助 | — |
+| `--help` | 帮助 | — |
 
 ### 需要 wrapper 未覆盖的 bsub 参数时
 
@@ -78,7 +80,7 @@ eda-run [options] command [arguments...]
 bsub 语法为 `bsub [options] command [args...]`，在行尾追加选项会被并入命令串：
 
 ```sh
-eda-run --dry-run -n 16 spectre input.scs
+eda-run --dry-run --cpu 16 spectre input.scs
 # 复制末行 bsub ... 在命令词之前插入选项后执行
 ```
 
@@ -94,42 +96,45 @@ eda-run --dry-run -n 16 spectre input.scs
 eda-run spectre input.scs
 
 # 增加 CPU 数量
-eda-run -n 16 spectre input.scs
+eda-run --cpu 16 spectre input.scs
 
 # 指定有意义的作业名称
-eda-run -J chip_top_corner_ss spectre input.scs
+eda-run --job-name chip_top_corner_ss spectre input.scs
 
 # 本次使用指定版本的 module
-eda-run -m cadence/spectre/23.2 spectre input.scs
+eda-run --module cadence/spectre/23.2 spectre input.scs
 
 # 只检查最终的 bsub 参数，不实际提交（同时显示 Module 与 Command 路径）
 eda-run --dry-run spectre input.scs
 ```
 
-需要特殊资源档位时，可用 `--profile` 临时覆盖 LSF Application Profile（默认值由命令对应的 `apps.d` 策略决定；`-q` 同理）：
+需要特殊资源档位时，可用 `--profile` 临时覆盖 Application Profile（默认值由命令对应的 `apps.d` 策略决定；`--queue` 同理）：
 
 ```sh
 # 用高内存 profile 提交 Spectre
 eda-run --profile spectre_highmem spectre input.scs
+
+# 临时指定内存大小，单位 G（8 表示 8G，写入 bsub -R "rusage[mem=8000]"）
+eda-run --memory 8 spectre input.scs
 ```
 
 `bapp -l` 可查看集群可用的 Application Profile。
 
 说明：
 
-- `-n` 控制 CPU 插槽数量，与应用 Profile 中的资源需求是不同维度。
-- 内存、License、节点约束由管理员的 LSF Application Profile 统一管理，v1 不建议用户直接指定复杂 `-R` 表达式。
+- `--cpu` 控制 CPU 插槽数量，与应用 Profile 中的资源需求是不同维度。
+- 内存、License、节点约束默认由 Application Profile 统一管理；需要覆盖内存时使用 `--memory N`，单位为 G，只填数字（如 `--memory 8` 表示 8G，内部按 1G = 1000MB 换算为 `-R "rusage[mem=8000]"`），不建议手写复杂 `-R` 表达式。
 - 未指定作业名时，使用命令的 basename 作为作业名。
 - 默认 CPU、LSF Profile、日志目录等来自 `etc/eda.conf` 和 `etc/apps.d`，修改后对下一次命令生效，不需要重新 `module load`。
 - 策略按提交的命令名解析（`etc/apps.d/*.conf` 中的 `EDA_APP_COMMANDS`），例如 `spectre`、`vcs`、`simv`、`verdi`、`virtuoso`。解析不到时回退到当前 module 的 `EDA_APP`，再回退到 `generic`。对 `eda-run` 和 `eda-interactive --` 命令模式，不同 module 混载不会再误拦或错用策略。
 - 命令不在 `PATH` 时，`eda-run` / `eda-interactive --` 会先尝试加载应用的 `EDA_DEFAULT_MODULE`；加载后再次校验命令，失败则不提交。用户已加载的版本优先；`--module` 指定时总是加载。
-- 提交前会预检（`bapp` 可用时）：命令仍不可用，或 LSF Application Profile 未定义时，当场报错并给出 `module load` / `--module` / 管理员部署提示，不会把错误留到计算节点。`--dry-run` 仅跳过 profile 预检（无需 `bapp`）；仍会在 wrapper 子进程内加载 module 以便显示真实 `Command` 路径。
+- 提交前会预检（`bapp` 可用时）：命令仍不可用，或 Application Profile 未定义时，当场报错并给出 `module load` / `--module` / 管理员部署提示，不会把错误留到计算节点。`--dry-run` 仅跳过 profile 预检（无需 `bapp`）；仍会在 wrapper 子进程内加载 module 以便显示真实 `Command` 路径。
 - 提交成功且从 bsub 输出中提取到 jobid 时，回显 `Next steps`（`eda-log -f` / `eda-top` / `eda-cancel`），退出码透传。LSF 的 `-o`/`-e` 日志在作业结束后才拷回共享目录；作业运行中请用 `eda-log -f`（底层 `bpeek`）查看实时输出。
 - `eda-run` / `eda-submit` 捕获 bsub 的 stdout 和 stderr 后统一回显到 **stdout**，`Next steps` 也在 stdout；脚本若解析 stdout 需知悉这一流语义。
 - 本期不支持作业数组；需要回归数组时请直接使用 `bsub -J "name[1-100]"`。
 - Virtuoso、Verdi 等 GUI 应用（`EDA_JOB_TYPE=gui`）不能通过 `eda-run` / `eda-submit` 提交；请使用 ETX 会话。确需批处理时，可显式设置 `EDA_JOB_TYPE=batch` 覆盖。
-- `eda-run` 不提供 `--mem` 参数（`-m` 是 `--module`，不是内存）。内存需求由 LSF Application Profile 的 `RES_REQ` 统一管理；如需一次性调整，请直接使用 `bsub -R "rusage[mem=...]"` 或联系管理员增加 Profile。
-- 交互式 Bash 登录后自动启用 Tab 补全：命令位置补齐 `etc/apps.d` 声明的命令（如 `spectre`、`simv`）及 PATH 命令，选项名与 `--profile` / `-q` 取值分别从 `bapp -l` / `bqueues` 补齐。非登录 shell 可手动 `. "$EDA_ROOT/etc/completions/eda.bash"`。
+- 内存请求默认由 Application Profile 的 `RES_REQ` 管理；`--memory N` 会按 G 为单位（只填数字，1G = 1000MB）换算后追加 `-R "rusage[mem=...]"` 覆盖该默认值（例：`--memory 8` → `rusage[mem=8000]`）。`--module` 用于加载软件 module，与内存无关。
+- 交互式 Bash 登录后自动启用 Tab 补全：命令位置补齐 `etc/apps.d` 声明的命令（如 `spectre`、`simv`）及 PATH 命令，选项名与 `--profile` / `--queue` 取值分别从 `bapp -l` / `bqueues` 补齐。非登录 shell 可手动 `. "$EDA_ROOT/etc/completions/eda.bash"`。
 
 ## 4. 交互式计算
 
@@ -139,32 +144,34 @@ eda-interactive [options]
 
 | 参数 | 含义 | 默认值 |
 | --- | --- | --- |
-| `-n, --cpu` | CPU 数量 | `etc/eda.conf`（默认 2） |
-| `-q, --queue` | 队列 | `etc/eda.conf`（默认 `interactive`） |
-| `-m, --module` | 启动前加载的 module | 命令模式：命令缺失时用 `EDA_DEFAULT_MODULE`；Shell 模式：默认不加载 |
+| `--cpu` | CPU 数量 | `etc/eda.conf`（默认 2） |
+| `--queue` | 队列 | `etc/eda.conf`（默认 `interactive`） |
+| `--profile` | 覆盖 Application Profile | 命令模式：解析后应用的 `EDA_LSF_APP`；Shell 模式：交互默认（`generic`） |
+| `--memory` | 内存大小，单位 G（只填数字，如 `8`） | Application Profile 的 `RES_REQ` |
+| `--module` | 启动前加载的 module | 命令模式：命令缺失时用 `EDA_DEFAULT_MODULE`；Shell 模式：默认不加载 |
 
 示例：
 
 ```sh
 eda-interactive
-eda-interactive -n 8
+eda-interactive --cpu 8
 
 # 申请资源后直接运行命令（命令模式，未加载时自动使用默认 module）
-eda-interactive -n 8 -- ./simv +args
+eda-interactive --cpu 8 -- ./simv +args
 
 # Shell 模式启动前加载指定 module
-eda-interactive -m cadence/spectre/23.1
+eda-interactive --module cadence/spectre/23.1
 ```
 
 默认 Application Profile：命令模式取解析后应用的 `EDA_LSF_APP`（如 `simv`→`vcs`），Shell 模式取 `etc/eda.conf` 的交互默认（默认 `generic`）。可用 `--profile` 临时覆盖，与 `eda-run --profile` 语义相同。
 
-不带 `--` 时申请一个交互式 Shell；`--` 后的命令会在分配到的资源上执行，输出直接回到终端，退出码透传。命令缺失时按命令名解析应用并自动加载默认 module；Shell 模式没有命令可推断应用，只在显式 `-m/--module` 时加载。
+不带 `--` 时申请一个交互式 Shell；`--` 后的命令会在分配到的资源上执行，输出直接回到终端，退出码透传。命令缺失时按命令名解析应用并自动加载默认 module；Shell 模式没有命令可推断应用，只在显式 `--module` 时加载。
 
 直接跟位置参数而不使用 `--` 会报 `Unexpected argument` 并提示改用 `--`。
 
 `eda-interactive` 只是申请交互式资源，不等于 ETX 图形桌面。Virtuoso、Verdi 等 GUI 应用应继续通过 ETX 会话机制启动。交互式作业不写提交审计，也不回显 `Next steps`。
 
-`eda-interactive` 不提供 `--mem` 参数（`-m` 是 `--module`，不是内存）。交互式作业的内存需求由 LSF Application Profile 和交互式队列策略管理。
+`eda-interactive` 同样支持 `--memory N`（单位 G，只填数字，如 `--memory 8` 表示 8G）覆盖 Application Profile 的默认内存请求。`--module` 用于加载软件 module，与内存无关。
 
 ## 5. 查看与管理作业
 
@@ -283,7 +290,7 @@ eda-log 12345
 使用有意义的 Job Name 可以让日志更清晰：
 
 ```sh
-eda-run -J chip_top_corner_ss spectre input.scs
+eda-run --job-name chip_top_corner_ss spectre input.scs
 # logs/chip_top_corner_ss.12345.out
 # logs/chip_top_corner_ss.12345.err
 ```
@@ -417,5 +424,5 @@ echo "$MODULEPATH"
 使用 `--dry-run`：
 
 ```sh
-eda-run --dry-run -n 16 spectre input.scs
+eda-run --dry-run --cpu 16 spectre input.scs
 ```

@@ -1,5 +1,5 @@
 # EDA Workspace 内置 LSF Application Profile（项目维护，随版本更新）
-# 站点接入：在集群 lsb.applications 顶部加一行（install.sh --with-lsf-apps 可自动完成）：
+# 站点接入：在集群 lsb.applications 顶部加一行（install.sh lsf-apps 可自动完成）：
 #   #INCLUDE "/shared/eda/etc/lsf/lsb.applications.eda"
 # 然后 badmin reconfig 生效。站点定制请写本地 lsb.applications 自有段（避免同名），
 # 或复制本文件自维护后 include 自己的副本。mem 数值语义取决于

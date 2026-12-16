@@ -1,5 +1,5 @@
 #!/bin/sh
-# 生成系统级 EDA 登录脚本（由 install.sh --with-profile 调用）
+# 生成系统级 EDA 登录脚本（由 install.sh profile 调用）
 # 用法: eda_write_profile PROFILE_DIR EDA_ROOT LSF_ROOT
 
 eda_write_profile() {

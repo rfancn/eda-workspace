@@ -27,6 +27,35 @@ eda_validate_cpu() {
     [ "$1" -ge 1 ] || { eda_error "CPU must be >= 1"; exit 2; }
 }
 
+# 将用户侧内存值（纯数字即 GB，如 8、1.5）换算为 LSF 的 MB 整数
+# 1G = 1000MB（与 eda-top 的 LSF 十进制换算一致）；合法时输出 MB 到 stdout，非法值报错并 exit 2
+eda_memory_to_mb() {
+    case "$1" in
+        ''|-*|.*|*.|*.*.*|*[!0-9.]*)
+            eda_error "Invalid memory size: $1"
+            echo "Memory unit is GB; use a positive number without unit, e.g. 8." >&2
+            exit 2
+            ;;
+    esac
+    case "$1" in
+        *[1-9]*) ;;
+        *)
+            eda_error "Invalid memory size: $1"
+            echo "Memory unit is GB; use a positive number without unit, e.g. 8." >&2
+            exit 2
+            ;;
+    esac
+    _eda_mb=$(awk -v g="$1" 'BEGIN { printf "%d", g * 1000 + 0.5 }')
+    case "$_eda_mb" in
+        ''|*[!0-9]*|0)
+            eda_error "Invalid memory size: $1"
+            echo "Memory unit is GB; use a positive number without unit, e.g. 8." >&2
+            exit 2
+            ;;
+    esac
+    printf '%s' "$_eda_mb"
+}
+
 # 校验作业 ID 必须为数字
 eda_validate_jobid() {
     eda_is_uint "$1" || eda_die "Invalid JOBID: $1"
@@ -143,6 +172,34 @@ eda_resolve_app() {
     return 0
 }
 
+# 判断 bapp -l 输出是否属于指定 profile（按完整名称精确匹配）。
+# 避免 grep -w 把 . 和 - 当词边界，导致 spectre 误命中 spectre.highmem 或 spectre-old。
+# 用法: eda_profile_in_bapp_output PROFILE OUTPUT
+eda_profile_in_bapp_output() {
+    printf '%s\n' "$2" | awk -v p="$1" '
+        function norm(s) {
+            gsub(/^[^A-Za-z0-9._-]+/, "", s)
+            gsub(/[^A-Za-z0-9._-]+$/, "", s)
+            return s
+        }
+        /^[[:space:]]*(Application[[:space:]]+Name|NAME)[[:space:]]*[:=]/ {
+            seen_name = 1
+            v = $0
+            sub(/^[^:=]*[:=]/, "", v)
+            if (norm(v) == p) matched = 1
+        }
+        {
+            for (i = 1; i <= NF; i++) {
+                if (norm($i) == p) token = 1
+            }
+        }
+        END {
+            if (seen_name) exit (matched ? 0 : 1)
+            exit (token ? 0 : 1)
+        }
+    '
+}
+
 # 预检 application profile 已在 LSF 定义。
 # 实测 bapp 对未定义 profile 也返回 0，必须检查输出内容。
 # bapp 不可用时跳过（LSF 环境缺失由 eda_require_lsf 负责报错）。
@@ -155,12 +212,11 @@ eda_require_profile() {
             _eda_bapp_out=""
             ;;
     esac
-    # -F：profile 名中的 . 按字面量匹配；-w：避免子串误命中
-    if [ -z "$_eda_bapp_out" ] || ! printf '%s\n' "$_eda_bapp_out" | grep -Fqw -- "$1"; then
-        eda_error "LSF application profile '$1' is not defined in LSF."
+    if [ -z "$_eda_bapp_out" ] || ! eda_profile_in_bapp_output "$1" "$_eda_bapp_out"; then
+        eda_error "Application profile '$1' is not defined."
         echo "List available profiles: bapp -l" >&2
         echo "Ask your LSF admin to add it (doc/admin-guide.md section 5)," >&2
-        echo "or deploy with: install.sh --with-lsf-apps" >&2
+        echo "or deploy with: install.sh lsf-apps" >&2
         exit 1
     fi
 }

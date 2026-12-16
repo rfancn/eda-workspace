@@ -49,6 +49,10 @@ echo "=================================="
 echo "EDA Modules"
 echo "=================================="
 
+if ! command -v module >/dev/null 2>&1 && [ -n "${MODULESHOME:-}" ] && [ -r "$MODULESHOME/init/sh" ]; then
+    # 子进程不继承父 shell 的 module 函数，从 MODULESHOME 重建
+    . "$MODULESHOME/init/sh"
+fi
 if command -v module >/dev/null 2>&1; then
     module list
 fi
