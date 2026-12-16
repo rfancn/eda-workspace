@@ -157,7 +157,8 @@ eda_require_profile() {
     esac
     # -F：profile 名中的 . 按字面量匹配；-w：避免子串误命中
     if [ -z "$_eda_bapp_out" ] || ! printf '%s\n' "$_eda_bapp_out" | grep -Fqw -- "$1"; then
-        eda_error "Application profile '$1' is not defined in LSF."
+        eda_error "LSF application profile '$1' is not defined in LSF."
+        echo "List available profiles: bapp -l" >&2
         echo "Ask your LSF admin to add it (doc/admin-guide.md section 5)," >&2
         echo "or deploy with: install.sh --with-lsf-apps" >&2
         exit 1

@@ -28,7 +28,7 @@ Options:
   -q, --queue NAME  LSF queue
   -J, --name NAME   Job name
   -o, --log DIR     Log directory
-      --app NAME    LSF application profile
+      --profile NAME  Override LSF application profile (default: from app policy)
   -m, --module NAME Load this module for the submission
       --dry-run     Print copy-pasteable bsub command
   -h, --help        Show help
@@ -58,7 +58,7 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || { usage; exit 2; }
             [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             LOG_OVERRIDE=$2; shift 2 ;;
-        --app)
+        --profile)
             [ $# -ge 2 ] || { usage; exit 2; }
             [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             APP_OVERRIDE=$2; shift 2 ;;

@@ -55,7 +55,7 @@ sudo ./install.sh --prefix /shared/eda
 
 不带选项时默认执行两步（均幂等）：
 
-- 生成 `/etc/profile.d/eda.sh`、`eda.csh`：安装完成后提示输入 `EDA_ROOT`（默认等于 `--prefix`）和 `LSF_ROOT`（默认从 `LSF_ENVDIR` 推导，否则 `/opt/lsf`）；先设置 EDA 环境，再初始化 LSF。原有的 `/etc/profile.d/lsf.sh`、`lsf.csh` 会备份为 `.bak.<时间戳>` 后停用。非交互安装直接用默认值；自动化可用 `--eda-root`、`--lsf-root` 覆盖。生成目录固定为 `/etc/profile.d`（RHEL 系默认位置），目录不存在时安装直接报错。
+- 生成 `/etc/profile.d/eda.sh`、`eda.csh`：安装完成后依次提示输入 `LSF_ROOT`（默认从 `LSF_ENVDIR` 推导，否则 `/opt/lsf`）和 `EDA_ROOT`（默认等于 `--prefix`）；先初始化 LSF，再设置 EDA 环境。原有的 `/etc/profile.d/lsf.sh`、`lsf.csh` 会备份为 `.bak.<时间戳>` 后停用。非交互安装直接用默认值；自动化可用 `--lsf-root`、`--eda-root` 覆盖。生成目录固定为 `/etc/profile.d`（RHEL 系默认位置），目录不存在时安装直接报错。
 - 在集群 `lsb.applications` 顶部幂等插入内置 profile 的 `#INCLUDE`（需要 LSF conf 写权限，接入后由 LSF 管理员执行 `badmin reconfig`）。
 
 也可以只用子命令执行单个步骤：
@@ -92,14 +92,14 @@ if [ -z "${EDA_ROOT:-}" ]; then
 fi
 export EDA_ROOT
 
-# EDA 环境
-if [ -r "$EDA_ROOT/etc/profile.d/eda.sh" ]; then
-    . "$EDA_ROOT/etc/profile.d/eda.sh"
-fi
-
 # LSF 环境（合并自原 lsf.sh）
 if [ -r '/opt/lsf/conf/profile.lsf' ]; then
     . '/opt/lsf/conf/profile.lsf'
+fi
+
+# EDA 环境
+if [ -r "$EDA_ROOT/etc/profile.d/eda.sh" ]; then
+    . "$EDA_ROOT/etc/profile.d/eda.sh"
 fi
 ```
 

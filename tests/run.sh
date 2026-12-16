@@ -123,6 +123,9 @@ assert_contains "-n '16'" "$run_out" "eda-run: cpu"
 assert_contains "-J 'testjob'" "$run_out" "eda-run: job name"
 assert_contains "$TMP_ROOT/logs/testjob.%J.out" "$run_out" "eda-run: log path"
 
+run_profile_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" --dry-run --profile spectre_highmem -o "$TMP_ROOT/logs" spectre input.scs)
+assert_contains "-app 'spectre_highmem'" "$run_profile_out" "eda-run: --profile overrides app profile"
+
 # 6. eda-submit 日志路径
 cat > "$TMP_ROOT/job.sh" <<'EOF'
 #!/bin/sh
@@ -460,7 +463,7 @@ nobapp_rc=$?
 assert_eq "0" "$nobapp_rc" "bridge: dry-run works without bapp"
 
 # 空选项值快速失败（不得静默回退默认值）
-for opt in -n -q -J -o --app; do
+for opt in -n -q -J -o --profile; do
     empty_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-run" "$opt" "" /bin/echo hi 2>&1)
     empty_rc=$?
     assert_eq "2" "$empty_rc" "option: $opt empty value exit"
@@ -829,22 +832,22 @@ assert_contains "-Is" "$int_shell_gui_out" "interactive: GUI-context shell has -
 assert_contains "/bin/bash -l" "$int_shell_gui_out" "interactive: GUI-context shell login"
 case "$int_shell_gui_out" in *"GUI application"*) fail "interactive: GUI context does not block shell" ;; *) pass "interactive: GUI context does not block shell" ;; esac
 
-# --app 覆盖优先级（命令模式与 shell 模式）
-int_appcmd_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --app custom -- /bin/echo hi 2>&1)
+# --profile 覆盖优先级（命令模式与 shell 模式）
+int_appcmd_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --profile custom -- /bin/echo hi 2>&1)
 int_appcmd_rc=$?
-assert_eq "0" "$int_appcmd_rc" "interactive: --app command mode exit"
-assert_contains "-app custom" "$int_appcmd_out" "interactive: --app command mode wins"
-int_appshell_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --app custom 2>&1)
+assert_eq "0" "$int_appcmd_rc" "interactive: --profile command mode exit"
+assert_contains "-app custom" "$int_appcmd_out" "interactive: --profile command mode wins"
+int_appshell_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --profile custom 2>&1)
 int_appshell_rc=$?
-assert_eq "0" "$int_appshell_rc" "interactive: --app shell mode exit"
-assert_contains "-app custom" "$int_appshell_out" "interactive: --app shell mode wins"
+assert_eq "0" "$int_appshell_rc" "interactive: --profile shell mode exit"
+assert_contains "-app custom" "$int_appshell_out" "interactive: --profile shell mode wins"
 
 # -- 后无命令 → 回退 shell 模式
 int_sep_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- 2>&1)
 assert_contains "-Is" "$int_sep_out" "interactive: bare -- falls back to shell mode"
 
 # 空选项值快速失败（不得静默回退默认值）
-for opt in -n -q --app; do
+for opt in -n -q --profile; do
     int_empty_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" "$opt" "" /bin/echo hi 2>&1)
     int_empty_rc=$?
     assert_eq "2" "$int_empty_rc" "interactive: $opt empty value exit"
@@ -877,16 +880,16 @@ assert_contains "-n 12" "$int_wire_out" "interactive: interactive cpu wired"
 assert_contains "-q night" "$int_wire_out" "interactive: interactive queue wired"
 assert_contains "-app generic" "$int_wire_out" "interactive: interactive app wired"
 
-# -n 0 / 非法 --app → rc 2
+# -n 0 / 非法 --profile → rc 2
 int_zero_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -n 0 -- /bin/echo hi 2>&1)
 assert_eq "2" "$?" "interactive: zero cpu exit"
-int_badapp_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --app 'a b' -- /bin/echo hi 2>&1)
+int_badapp_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --profile 'a b' -- /bin/echo hi 2>&1)
 assert_eq "2" "$?" "interactive: invalid app exit"
-# 非法 --app 先于 GUI 拦截（错误优先级对齐 eda-run）
-int_prio_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/eda-interactive" --app 'a b' -- /bin/echo hi 2>&1)
+# 非法 --profile 先于 GUI 拦截（错误优先级对齐 eda-run）
+int_prio_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/eda-interactive" --profile 'a b' -- /bin/echo hi 2>&1)
 int_prio_rc=$?
-assert_eq "2" "$int_prio_rc" "interactive: invalid --app before GUI guard"
-assert_contains "Invalid application profile" "$int_prio_out" "interactive: invalid --app message"
+assert_eq "2" "$int_prio_rc" "interactive: invalid --profile before GUI guard"
+assert_contains "Invalid application profile" "$int_prio_out" "interactive: invalid --profile message"
 
 # 裸命令（无 --）→ rc 2 并指路
 int_bare_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" /bin/echo hi 2>&1)
@@ -1436,6 +1439,7 @@ else
 fi
 if [ -d "$INST_PREFIX/site/modulefiles" ]; then pass "install: site skeleton created"; else fail "install: site skeleton created"; fi
 if [ -f "$INST_PREFIX/etc/lsf/lsb.applications.eda" ]; then pass "install: lsf profiles shipped"; else fail "install: lsf profiles shipped"; fi
+if [ -f "$INST_PREFIX/etc/completions/eda.bash" ]; then pass "install: completions shipped"; else fail "install: completions shipped"; fi
 
 # install: module 通常是 shell 函数，MODULESHOME 已导出时不应误报
 INST_MODWARN="$TMP_ROOT/inst-modwarn"
@@ -1723,6 +1727,15 @@ printf 'setenv LSF_MARKER fake-lsf-csh\n' > "$PROF_LSF/conf/cshrc.lsf"
 printf 'legacy-lsf-sh\n' > "$PROF_DIR/lsf.sh"
 printf 'legacy-lsf-csh\n' > "$PROF_DIR/lsf.csh"
 "$ROOT/install.sh" --prefix "$PROF_EDA" package >/dev/null 2>&1
+# site/env 由包内 profile source：记录此时 LSF 变量是否已初始化
+printf 'export SITE_SAW_LSF=${LSF_MARKER:-missing}\n' > "$PROF_EDA/site/env.sh"
+cat > "$PROF_EDA/site/env.csh" <<'EOF'
+if ( $?LSF_MARKER ) then
+    setenv SITE_SAW_LSF "$LSF_MARKER"
+else
+    setenv SITE_SAW_LSF missing
+endif
+EOF
 
 . "$ROOT/lib/profile.sh"
 prof_out=$(eda_write_profile "$PROF_DIR" "$PROF_EDA" "$PROF_LSF" 2>&1)
@@ -1739,9 +1752,9 @@ assert_contains "$PROF_LSF/conf/profile.lsf" "$(cat "$PROF_DIR/eda.sh")" "profil
 assert_contains '$EDA_ROOT/etc/profile.d/eda.sh' "$(cat "$PROF_DIR/eda.sh")" "profile: package profile sourced"
 assert_contains "$PROF_LSF/conf/cshrc.lsf" "$(cat "$PROF_DIR/eda.csh")" "profile: csh LSF source embedded"
 
-# 功能验证：source 后 EDA 环境与 LSF 均生效
-prof_env=$(env -i PATH=/usr/bin:/bin MODULEPATH=/existing sh -c '. "$1"; printf "%s|%s|%s" "$EDA_ROOT" "$LSF_MARKER" "$MODULEPATH"' sh "$PROF_DIR/eda.sh")
-assert_eq "$PROF_EDA|fake-lsf-sh|$PROF_EDA/site/modulefiles:$PROF_EDA/modulefiles:/existing" "$prof_env" "profile: sh loads EDA and LSF"
+# 功能验证：source 后 LSF 先于包内 EDA profile 初始化，两者均生效
+prof_env=$(env -i PATH=/usr/bin:/bin MODULEPATH=/existing sh -c '. "$1"; printf "%s|%s|%s|%s" "$EDA_ROOT" "$LSF_MARKER" "$SITE_SAW_LSF" "$MODULEPATH"' sh "$PROF_DIR/eda.sh")
+assert_eq "$PROF_EDA|fake-lsf-sh|fake-lsf-sh|$PROF_EDA/site/modulefiles:$PROF_EDA/modulefiles:/existing" "$prof_env" "profile: sh loads LSF before EDA"
 
 # 旧 lsf.sh/lsf.csh 备份并停用
 set -- "$PROF_DIR"/lsf.sh.bak.*
@@ -1759,10 +1772,10 @@ assert_eq "1" "$#" "profile: no duplicate lsf.sh backup"
 if command -v csh >/dev/null 2>&1; then
     csh_prof=$(csh -f <<EOF
 source "$PROF_DIR/eda.csh"
-echo "\$EDA_ROOT|\$LSF_MARKER|\$MODULEPATH"
+echo "\$EDA_ROOT|\$LSF_MARKER|\$SITE_SAW_LSF|\$MODULEPATH"
 EOF
 )
-    assert_eq "$PROF_EDA|fake-lsf-csh|$PROF_EDA/site/modulefiles:$PROF_EDA/modulefiles" "$csh_prof" "profile: csh loads EDA and LSF"
+    assert_eq "$PROF_EDA|fake-lsf-csh|fake-lsf-csh|$PROF_EDA/site/modulefiles:$PROF_EDA/modulefiles" "$csh_prof" "profile: csh loads LSF before EDA"
 fi
 
 # 生成目录不存在 / 非法 root 拒绝
@@ -1823,6 +1836,71 @@ assert_contains "2GB" "$top_out" "eda-top legacy: unit-suffixed mem parsed"
 assert_contains "512MB" "$top_out" "eda-top legacy: plain mem parsed"
 assert_contains "4GB" "$top_out" "eda-top legacy: memlimit parsed"
 assert_contains "Total Running Jobs: 1" "$top_out" "eda-top legacy: running count"
+
+# 25. eda-run Bash 补全
+if command -v bash >/dev/null 2>&1; then
+    COMP_FILE="$ROOT/etc/completions/eda.bash"
+    if bash -n "$COMP_FILE" 2>/dev/null; then
+        pass "completion: syntax"
+    else
+        fail "completion: syntax"
+    fi
+    comp_bin="$TMP_ROOT/comp-bin"
+    mkdir -p "$comp_bin"
+    cat > "$comp_bin/bapp" <<'EOF'
+#!/bin/sh
+case "$1" in
+    -l)
+        printf '%s\n' "APPLICATION DESCRIPTION" "spectre Cadence Spectre" "spectre_highmem High Memory"
+        exit 0 ;;
+esac
+echo "No application profiles found."
+exit 0
+EOF
+    cat > "$comp_bin/bqueues" <<'EOF'
+#!/bin/sh
+printf '%s\n' "QUEUE_NAME PRIO STATUS" "normal 30 Open" "highmem 20 Open"
+EOF
+    chmod +x "$comp_bin/bapp" "$comp_bin/bqueues"
+
+    comp_reply() {
+        _EDA_CWORD=$1
+        shift
+        PATH="$comp_bin:$PATH" EDA_ROOT="$ROOT" _EDA_CWORD="$_EDA_CWORD" bash -c '
+            . "$1"
+            shift
+            COMP_WORDS=("$@")
+            COMP_CWORD=$_EDA_CWORD
+            _eda_run
+            if [ "${#COMPREPLY[@]}" -gt 0 ]; then
+                printf "%s\n" "${COMPREPLY[@]}"
+            fi
+        ' bash "$COMP_FILE" "$@"
+    }
+
+    comp_out=$(comp_reply 1 eda-run sp)
+    assert_contains "spectre" "$comp_out" "completion: app command prefix"
+    comp_out=$(comp_reply 1 eda-run sim)
+    assert_contains "simv" "$comp_out" "completion: second command alias"
+    comp_out=$(comp_reply 1 eda-run --pro)
+    assert_contains "--profile" "$comp_out" "completion: option prefix"
+    comp_out=$(comp_reply 2 eda-run --profile sp)
+    assert_contains "spectre_highmem" "$comp_out" "completion: profile values"
+    comp_out=$(comp_reply 2 eda-run -q no)
+    assert_contains "normal" "$comp_out" "completion: queue values"
+    comp_out=$(comp_reply 2 eda-run -n 8)
+    assert_eq "" "$comp_out" "completion: option value no commands"
+    comp_out=$(comp_reply 2 eda-run spectre in)
+    assert_eq "" "$comp_out" "completion: args fall back to default"
+    comp_out=$(comp_reply 3 eda-run -n 8 sp)
+    assert_contains "spectre" "$comp_out" "completion: command after option value"
+    comp_out=$(comp_reply 2 eda-run -- sp)
+    assert_contains "spectre" "$comp_out" "completion: command after double dash"
+
+    # 交互 Bash 加载 profile.d 后应注册补全
+    comp_load=$(EDA_ROOT="$ROOT" bash --norc -i -c '. "$1/etc/profile.d/eda.sh"; complete -p eda-run' bash "$ROOT" 2>/dev/null)
+    assert_contains "_eda_run" "$comp_load" "completion: registered by profile.d"
+fi
 
 echo
 echo "Passed: $passed"

@@ -17,7 +17,7 @@ MODULE_OVERRIDE=""
 usage() {
     cat <<EOF
 Usage:
-  eda-interactive [-n CPU] [-q QUEUE] [--app PROFILE] [-- command [args...]]
+  eda-interactive [-n CPU] [-q QUEUE] [--profile NAME] [-- command [args...]]
 
 Without --: request an interactive shell.
 With --:    run the command interactively on the allocated resource.
@@ -25,7 +25,7 @@ With --:    run the command interactively on the allocated resource.
 Options:
   -n, --cpu N       CPU cores
   -q, --queue NAME  LSF queue
-      --app NAME    LSF application profile
+      --profile NAME  Override LSF application profile (default: from app policy)
   -m, --module NAME Load this module before starting
   -h, --help        Show help
 EOF
@@ -41,7 +41,7 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || { usage >&2; exit 2; }
             [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             QUEUE_OVERRIDE=$2; shift 2 ;;
-        --app)
+        --profile)
             [ $# -ge 2 ] || { usage >&2; exit 2; }
             [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
             APP_OVERRIDE=$2; shift 2 ;;
@@ -133,7 +133,7 @@ else
     APP=${APP_OVERRIDE:-${EDA_LSF_INTERACTIVE_APP:-generic}}
 fi
 eda_validate_profile "$APP"
-# 错误优先级对齐 eda-run：非法 --app（rc 2）先于 GUI 拦截（rc 1）
+# 错误优先级对齐 eda-run：非法 --profile（rc 2）先于 GUI 拦截（rc 1）
 if [ $# -gt 0 ]; then
     eda_guard_gui
 fi

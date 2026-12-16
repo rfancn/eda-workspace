@@ -2,6 +2,17 @@
 
 本文件记录 EDA Workspace 的重要变更。
 
+## [Unreleased]
+
+### Added
+
+- Bash Tab 补全（`etc/completions/eda.bash`）：`eda-run` 第一个位置参数补齐 `etc/apps.d` 声明的命令（如 `spectre`、`simv`）与 PATH 命令，选项名及 `--profile`、`-q`（分别来自 `bapp -l`、`bqueues`）取值补全；`install.sh` 随包部署，交互 Bash 登录后自动加载
+
+### Changed
+
+- `eda-run` / `eda-interactive` 的 `--app` 选项更名为 `--profile`，明确其语义为覆盖 LSF application profile；不再接受旧名 `--app`
+- `--profile` 未在 LSF 定义时，错误提示补充 `bapp -l` 查询可用 profile
+
 ## [1.2.0] - 2026-12-10
 
 ### Added
@@ -15,13 +26,14 @@
 - 提交审计：`$EDA_LOG_DIR/.eda-submit.log`（best-effort，不阻塞提交）
 - `site/` 站点定制层：`env.sh|csh` 全局环境 + `site/modulefiles` 同名遮蔽/扩展
 - `etc/lsf/lsb.applications.eda` 内置 6 个 LSF profile；`install.sh` 默认幂等接入 `#INCLUDE`，也可 `install.sh lsf-apps` 单独执行
-- `install.sh` 默认生成含 LSF 初始化的 `/etc/profile.d/eda.sh|csh`：提示输入 `EDA_ROOT` / `LSF_ROOT`，旧 `lsf.sh|csh` 备份停用；新增 `full|package|profile|lsf-apps` 子命令和 `--eda-root`、`--lsf-root`
+- `install.sh` 默认生成含 LSF 初始化的 `/etc/profile.d/eda.sh|csh`：提示输入 `LSF_ROOT` / `EDA_ROOT`，旧 `lsf.sh|csh` 备份停用；新增 `full|package|profile|lsf-apps` 子命令和 `--eda-root`、`--lsf-root`
 - `eda-run` / `eda-interactive` 支持 module 自动加载：命令不在 `PATH` 时使用 `apps.d` 的 `EDA_DEFAULT_MODULE`；`--module` 显式覆盖，加载失败或应用不匹配时不提交
 - `eda-apps` 显示每个应用的默认 module 与当前命令状态；`eda-info` / `eda-resources` 显示当前应用的默认 module
 - `eda-resources` 内存显示改读 `bapp -l` 运行时值
 
 ### Changed
 
+- 生成的 `/etc/profile.d/eda.sh|csh` 调整为先初始化 LSF 再 source 包内 EDA profile，`install.sh` 交互提示顺序同步为 `LSF_ROOT` → `EDA_ROOT`（`site/env` 可读取 LSF 变量）
 - `eda-jobtop` 更名为 `eda-top`
 - 配置优先级修复：apps.d 正确覆盖 eda.conf（先 apps.d 后 eda.conf）
 - `eda-submit` 用户透传 `-app/-cwd/-J/-o/-e` 优先于注入项

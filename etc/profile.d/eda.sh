@@ -34,3 +34,12 @@ case ":${PATH:-}:" in
     *) PATH="$EDA_ROOT/bin${PATH:+:$PATH}" ;;
 esac
 export PATH
+
+# 交互 Bash 的 Tab 补全（非交互 shell 不加载）
+case $- in
+    *i*)
+        if [ -r "$EDA_ROOT/etc/completions/eda.bash" ]; then
+            . "$EDA_ROOT/etc/completions/eda.bash"
+        fi
+        ;;
+esac

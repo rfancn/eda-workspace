@@ -80,7 +80,7 @@ sudo ./install.sh --prefix /shared/eda
 
 `--prefix`、`--eda-root`、`--lsf-root` 必须为绝对路径；安装脚本会折叠重复斜杠，并拒绝包含 `.` 或 `..` 的路径分量。生成脚本中使用的路径还限制为 `[A-Za-z0-9._/-]`，避免引号或命令替换注入。`profile` 模式固定写入 `/etc/profile.d`（RHEL 系默认位置），目录不存在时直接报错。`lsf-apps` 模式需要 LSF conf 写权限，详见 §5。
 
-默认在安装完成后交互提示 `EDA_ROOT` 和 `LSF_ROOT`（回车沿用默认值）；stdin 非 TTY 时直接使用默认值，适合自动化。生成成功后，若存在 `/etc/profile.d/lsf.sh`、`lsf.csh`，会改名为 `.bak.<时间戳>` 停用，避免 LSF profile 被重复 source。
+默认在安装完成后依次交互提示 `LSF_ROOT` 和 `EDA_ROOT`（回车沿用默认值）；stdin 非 TTY 时直接使用默认值，适合自动化。生成成功后，若存在 `/etc/profile.d/lsf.sh`、`lsf.csh`，会改名为 `.bak.<时间戳>` 停用，避免 LSF profile 被重复 source。
 
 默认会保留已有的 `etc/eda.conf` 和 `etc/apps.d/*.conf`，避免升级时覆盖站点配置。`etc/lsf` 和 `etc/profile.d` 随包更新；`site/` 只创建骨架，不覆盖站点内容。
 
@@ -104,7 +104,7 @@ ls -l /shared/eda/bin
 
 包内的 `etc/profile.d/eda.sh|csh` 只设置 `PATH`、`MODULEPATH`、`EDA_ROOT`、`EDA_CONFIG`、`EDA_SOFTWARE_ROOT`，不加载 LSF，也不加载具体 EDA 软件。
 
-`install.sh` 默认生成的 `/etc/profile.d/eda.sh|csh` 负责站点绑定：设置 `EDA_ROOT`，source 包内 profile，再 source `$LSF_ROOT/conf/profile.lsf|cshrc.lsf`。默认生成内容等价于：
+`install.sh` 默认生成的 `/etc/profile.d/eda.sh|csh` 负责站点绑定：设置 `EDA_ROOT`，先 source `$LSF_ROOT/conf/profile.lsf|cshrc.lsf`，再 source 包内 profile。默认生成内容等价于：
 
 ```sh
 # /etc/profile.d/eda.sh（由 install.sh 生成）
@@ -113,12 +113,12 @@ if [ -z "${EDA_ROOT:-}" ]; then
 fi
 export EDA_ROOT
 
-if [ -r "$EDA_ROOT/etc/profile.d/eda.sh" ]; then
-    . "$EDA_ROOT/etc/profile.d/eda.sh"
-fi
-
 if [ -r '/opt/lsf/conf/profile.lsf' ]; then
     . '/opt/lsf/conf/profile.lsf'
+fi
+
+if [ -r "$EDA_ROOT/etc/profile.d/eda.sh" ]; then
+    . "$EDA_ROOT/etc/profile.d/eda.sh"
 fi
 ```
 
@@ -145,12 +145,12 @@ if [ -z "${EDA_ROOT:-}" ]; then
 fi
 export EDA_ROOT
 
-if [ -r "$EDA_ROOT/etc/profile.d/eda.sh" ]; then
-    . "$EDA_ROOT/etc/profile.d/eda.sh"
-fi
-
 if [ -r '/opt/lsf/conf/profile.lsf' ]; then
     . '/opt/lsf/conf/profile.lsf'
+fi
+
+if [ -r "$EDA_ROOT/etc/profile.d/eda.sh" ]; then
+    . "$EDA_ROOT/etc/profile.d/eda.sh"
 fi
 ```
 
@@ -171,12 +171,12 @@ module avail cadence synopsys
 # /etc/profile.d/eda.csh
 if ( ! $?EDA_ROOT ) setenv EDA_ROOT '/shared/eda'
 
-if ( -r "$EDA_ROOT/etc/profile.d/eda.csh" ) then
-    source "$EDA_ROOT/etc/profile.d/eda.csh"
-endif
-
 if ( -r '/opt/lsf/conf/cshrc.lsf' ) then
     source '/opt/lsf/conf/cshrc.lsf'
+endif
+
+if ( -r "$EDA_ROOT/etc/profile.d/eda.csh" ) then
+    source "$EDA_ROOT/etc/profile.d/eda.csh"
 endif
 ```
 
@@ -266,7 +266,7 @@ eda-run -n 32 spectre input.scs
 | `EDA_DEFAULT_MODULE` | 命令不在 `PATH` 时自动加载的默认 module | 是，`eda-run` / `eda-interactive --` 命令模式 |
 | `EDA_JOB_TYPE` | `batch` 或 `gui` | 是，`gui` 时 `eda-run` / `eda-submit` 拒绝提交；`eda-interactive --` 命令模式同样拦截 |
 
-`EDA_APP_COMMANDS` 让策略跟随提交的命令名，而不是当前加载了哪个 module。对 `eda-run` 和 `eda-interactive --` 命令模式，不同 module 混载是合法的，不会再因 `EDA_APP` 而误拦 GUI 或错用策略；`--app` 只覆盖 profile，不改变命令解析结果。`eda-submit` 没有命令名可解析，仍使用当前 module 的 `EDA_APP` 上下文。
+`EDA_APP_COMMANDS` 让策略跟随提交的命令名，而不是当前加载了哪个 module。对 `eda-run` 和 `eda-interactive --` 命令模式，不同 module 混载是合法的，不会再因 `EDA_APP` 而误拦 GUI 或错用策略；`--profile` 只覆盖 profile，不改变命令解析结果。`eda-submit` 没有命令名可解析，仍使用当前 module 的 `EDA_APP` 上下文。
 
 ### module 自动加载
 
@@ -512,7 +512,7 @@ chmod -R g+w,o-w /shared/eda/etc/eda.conf /shared/eda/etc/apps.d /shared/eda/sit
 - 如果由 EDA 管理员而非 root 维护，可把所有包属目录设为 `edaadmin:eda`，并保持组写权限仅限管理员组；普通用户组不要有写权限。
 - `/shared/cad` 是软件安装目录，普通用户只读、只执行。
 - 日志目录属于用户工程目录，由项目所有者在 `/shared/workspace/<user>/.../logs` 下写入。
-- 对 `eda-run` 的 `--app`、队列和日志路径增加白名单校验后再用于生产。
+- 对 `eda-run` 的 `--profile`、队列和日志路径增加白名单校验后再用于生产。
 - 不要把 `/shared/eda/bin` 或 `modulefiles` 放在用户可写的路径中。
 
 ## 8. 生产环境注意事项
@@ -598,7 +598,7 @@ if { ![info exists ::env(SNPSLMD_LICENSE_FILE)] } {
 - profile.d 的守卫只检查路径是否存在，不纠正顺序。如果管理员在登录脚本中手工预置 `MODULEPATH`，必须自行保证 `$EDA_ROOT/site/modulefiles` 位于包 `modulefiles` 之前。
 - `EDA_CONFIG` 在 `eda/base` 中为条件设置（已存在则保留），`site/env` 可以覆盖它。
 - 非默认 `--prefix` 部署时，默认生成的脚本仅在 `EDA_ROOT` 未设置时将其设为安装前缀（已设置则保留）；手工部署或手工写 loader 时需自行 `export EDA_ROOT`。
-- 生成的脚本先 source 包内 EDA profile，再 source `$LSF_ROOT/conf/profile.lsf|cshrc.lsf`；LSF 的加载顺序与旧 `/etc/profile.d/lsf.sh` 在 `eda.sh` 之后被遍历时一致。
+- 生成的脚本先 source `$LSF_ROOT/conf/profile.lsf|cshrc.lsf`，再 source 包内 EDA profile，因此 `site/env.sh|csh` 执行时 LSF 环境变量已就绪；`LSF_ROOT` 仍在生成时写入，站点无法通过 `site/env` 重定向，需使用 `--lsf-root`。
 
 ### 9.5 RHEL 系 C Shell 假设
 

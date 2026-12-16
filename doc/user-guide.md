@@ -66,7 +66,6 @@ eda-run [options] command [arguments...]
 | `-q, --queue` | 队列 | Application Profile |
 | `-J, --name` | 作业名称 | 自动识别 |
 | `-o, --log` | 日志目录 | `EDA_LOG_DIR`（默认 `logs`） |
-| `--app` | 指定应用 Profile | `etc/apps.d` 中的默认值 |
 | `-m, --module` | 本次提交使用的 module（总是加载） | 命令缺失时用 `EDA_DEFAULT_MODULE` |
 | `--dry-run` | 只显示提交命令 | 关闭 |
 | `-h, --help` | 帮助 | — |
@@ -107,6 +106,15 @@ eda-run -m cadence/spectre/23.2 spectre input.scs
 eda-run --dry-run spectre input.scs
 ```
 
+需要特殊资源档位时，可用 `--profile` 临时覆盖 LSF Application Profile（默认值由命令对应的 `apps.d` 策略决定；`-q` 同理）：
+
+```sh
+# 用高内存 profile 提交 Spectre
+eda-run --profile spectre_highmem spectre input.scs
+```
+
+`bapp -l` 可查看集群可用的 Application Profile。
+
 说明：
 
 - `-n` 控制 CPU 插槽数量，与应用 Profile 中的资源需求是不同维度。
@@ -121,6 +129,7 @@ eda-run --dry-run spectre input.scs
 - 本期不支持作业数组；需要回归数组时请直接使用 `bsub -J "name[1-100]"`。
 - Virtuoso、Verdi 等 GUI 应用（`EDA_JOB_TYPE=gui`）不能通过 `eda-run` / `eda-submit` 提交；请使用 ETX 会话。确需批处理时，可显式设置 `EDA_JOB_TYPE=batch` 覆盖。
 - `eda-run` 不提供 `--mem` 参数（`-m` 是 `--module`，不是内存）。内存需求由 LSF Application Profile 的 `RES_REQ` 统一管理；如需一次性调整，请直接使用 `bsub -R "rusage[mem=...]"` 或联系管理员增加 Profile。
+- 交互式 Bash 登录后自动启用 Tab 补全：命令位置补齐 `etc/apps.d` 声明的命令（如 `spectre`、`simv`）及 PATH 命令，选项名与 `--profile` / `-q` 取值分别从 `bapp -l` / `bqueues` 补齐。非登录 shell 可手动 `. "$EDA_ROOT/etc/completions/eda.bash"`。
 
 ## 4. 交互式计算
 
@@ -132,7 +141,6 @@ eda-interactive [options]
 | --- | --- | --- |
 | `-n, --cpu` | CPU 数量 | `etc/eda.conf`（默认 2） |
 | `-q, --queue` | 队列 | `etc/eda.conf`（默认 `interactive`） |
-| `--app` | Application Profile | 命令模式：解析后应用的 `EDA_LSF_APP`（如 `simv`→`vcs`）；Shell 模式：`etc/eda.conf` 的交互默认（默认 `generic`） |
 | `-m, --module` | 启动前加载的 module | 命令模式：命令缺失时用 `EDA_DEFAULT_MODULE`；Shell 模式：默认不加载 |
 
 示例：
@@ -147,6 +155,8 @@ eda-interactive -n 8 -- ./simv +args
 # Shell 模式启动前加载指定 module
 eda-interactive -m cadence/spectre/23.1
 ```
+
+默认 Application Profile：命令模式取解析后应用的 `EDA_LSF_APP`（如 `simv`→`vcs`），Shell 模式取 `etc/eda.conf` 的交互默认（默认 `generic`）。可用 `--profile` 临时覆盖，与 `eda-run --profile` 语义相同。
 
 不带 `--` 时申请一个交互式 Shell；`--` 后的命令会在分配到的资源上执行，输出直接回到终端，退出码透传。命令缺失时按命令名解析应用并自动加载默认 module；Shell 模式没有命令可推断应用，只在显式 `-m/--module` 时加载。
 

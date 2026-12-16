@@ -13,20 +13,20 @@ eda_write_profile() {
     _tmp_sh=$(mktemp "$_pdir/.eda.sh.XXXXXX") || { echo "ERROR: Failed to create temp profile" >&2; return 1; }
     if ! sed -e "s|@EDA_ROOT@|$_eda_root|g" -e "s|@LSF_ROOT@|$_lsf_root|g" > "$_tmp_sh" <<'EOF'
 #!/bin/sh
-# 由 eda-workspace install.sh 生成；升级请重新执行 install.sh --with-profile
+# 由 eda-workspace install.sh 生成；升级请重新执行 install.sh profile
 if [ -z "${EDA_ROOT:-}" ]; then
     EDA_ROOT='@EDA_ROOT@'
 fi
 export EDA_ROOT
 
-# EDA 环境
-if [ -r "$EDA_ROOT/etc/profile.d/eda.sh" ]; then
-    . "$EDA_ROOT/etc/profile.d/eda.sh"
-fi
-
 # LSF 环境（合并自 /etc/profile.d/lsf.sh）
 if [ -r '@LSF_ROOT@/conf/profile.lsf' ]; then
     . '@LSF_ROOT@/conf/profile.lsf'
+fi
+
+# EDA 环境
+if [ -r "$EDA_ROOT/etc/profile.d/eda.sh" ]; then
+    . "$EDA_ROOT/etc/profile.d/eda.sh"
 fi
 EOF
     then
@@ -39,17 +39,17 @@ EOF
 
     _tmp_csh=$(mktemp "$_pdir/.eda.csh.XXXXXX") || { echo "ERROR: Failed to create temp profile" >&2; return 1; }
     if ! sed -e "s|@EDA_ROOT@|$_eda_root|g" -e "s|@LSF_ROOT@|$_lsf_root|g" > "$_tmp_csh" <<'EOF'
-# 由 eda-workspace install.sh 生成；升级请重新执行 install.sh --with-profile
+# 由 eda-workspace install.sh 生成；升级请重新执行 install.sh profile
 if ( ! $?EDA_ROOT ) setenv EDA_ROOT '@EDA_ROOT@'
-
-# EDA 环境
-if ( -r "$EDA_ROOT/etc/profile.d/eda.csh" ) then
-    source "$EDA_ROOT/etc/profile.d/eda.csh"
-endif
 
 # LSF 环境（合并自 /etc/profile.d/lsf.csh）
 if ( -r '@LSF_ROOT@/conf/cshrc.lsf' ) then
     source '@LSF_ROOT@/conf/cshrc.lsf'
+endif
+
+# EDA 环境
+if ( -r "$EDA_ROOT/etc/profile.d/eda.csh" ) then
+    source "$EDA_ROOT/etc/profile.d/eda.csh"
 endif
 EOF
     then

@@ -243,6 +243,14 @@ if [ "$SCRIPT_DIR_CANON" != "$PREFIX_CANON" ]; then
         copy_file "$f" "$PREFIX/etc/profile.d/$(basename "$f")" 1
     done
 
+    # completions 属于代码，始终更新
+    if [ -d "$SCRIPT_DIR/etc/completions" ]; then
+        for f in "$SCRIPT_DIR"/etc/completions/*; do
+            [ -e "$f" ] || continue
+            copy_file "$f" "$PREFIX/etc/completions/$(basename "$f")" 1
+        done
+    fi
+
     copy_file "$SCRIPT_DIR/install.sh" "$PREFIX/install.sh" 1
 else
     echo "安装目录与源目录相同，跳过复制。"
@@ -255,7 +263,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
     for f in "$PREFIX"/bin/*; do
         [ -e "$f" ] && chmod 755 "$f"
     done
-    for f in "$PREFIX"/lib/* "$PREFIX"/etc/eda.conf "$PREFIX"/etc/apps.d/*.conf "$PREFIX"/etc/profile.d/*; do
+    for f in "$PREFIX"/lib/* "$PREFIX"/etc/eda.conf "$PREFIX"/etc/apps.d/*.conf "$PREFIX"/etc/profile.d/* "$PREFIX"/etc/completions/*; do
         [ -e "$f" ] && chmod 644 "$f"
     done
     if [ -d "$PREFIX/modulefiles" ]; then
@@ -354,7 +362,7 @@ case "$MODE" in
     full)
         echo "安装完成: $PREFIX"
         echo "下一步:"
-        echo "  1. 按提示生成登录环境（EDA_ROOT / LSF_ROOT）"
+        echo "  1. 按提示生成登录环境（LSF_ROOT / EDA_ROOT）"
         echo "  2. 重新登录，或 source $PROFILE_DIR/eda.sh（C Shell: $PROFILE_DIR/eda.csh）"
         echo "  3. 验证: command -v bsub && module avail cadence synopsys"
         ;;
@@ -377,8 +385,8 @@ if [ "$MODE" = full ] || [ "$MODE" = profile ]; then
     PROFILE_LSF_ROOT=${LSF_ROOT_OPT:-$_lsf_default}
 
     if [ "$DRY_RUN" -eq 0 ] && [ -t 0 ]; then
-        [ -n "$EDA_ROOT_OPT" ] || PROFILE_EDA_ROOT=$(prompt_path "EDA_ROOT" "$PROFILE_EDA_ROOT")
         [ -n "$LSF_ROOT_OPT" ] || PROFILE_LSF_ROOT=$(prompt_path "LSF_ROOT" "$PROFILE_LSF_ROOT")
+        [ -n "$EDA_ROOT_OPT" ] || PROFILE_EDA_ROOT=$(prompt_path "EDA_ROOT" "$PROFILE_EDA_ROOT")
     fi
 
     PROFILE_EDA_ROOT=$(normalize_path "$PROFILE_EDA_ROOT") || exit 2
@@ -399,8 +407,8 @@ if [ "$MODE" = full ] || [ "$MODE" = profile ]; then
     fi
 
     if [ "$DRY_RUN" -eq 1 ]; then
-        echo "DRY-RUN: generate $PROFILE_DIR/eda.sh (EDA_ROOT=$PROFILE_EDA_ROOT, LSF_ROOT=$PROFILE_LSF_ROOT)"
-        echo "DRY-RUN: generate $PROFILE_DIR/eda.csh (EDA_ROOT=$PROFILE_EDA_ROOT, LSF_ROOT=$PROFILE_LSF_ROOT)"
+        echo "DRY-RUN: generate $PROFILE_DIR/eda.sh (LSF_ROOT=$PROFILE_LSF_ROOT, EDA_ROOT=$PROFILE_EDA_ROOT)"
+        echo "DRY-RUN: generate $PROFILE_DIR/eda.csh (LSF_ROOT=$PROFILE_LSF_ROOT, EDA_ROOT=$PROFILE_EDA_ROOT)"
         for _f in "$PROFILE_DIR/lsf.sh" "$PROFILE_DIR/lsf.csh"; do
             [ -e "$_f" ] && echo "DRY-RUN: backup and disable $_f"
         done
