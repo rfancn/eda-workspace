@@ -1,0 +1,34 @@
+#%Module1.0
+
+proc ModulesHelp { } {
+    puts stderr "Cadence Xcelium 20.09.004"
+}
+
+module-whatis "Cadence Xcelium 20.09.004"
+
+# 依赖基础环境
+module load eda/base
+
+# 厂商 license 统一加载
+module load eda/license/cadence
+
+# 软件安装根目录（优先使用环境变量）
+if { [info exists ::env(EDA_SOFTWARE_ROOT)] } {
+    set eda_sw $::env(EDA_SOFTWARE_ROOT)
+} else {
+    set eda_sw /shared/eda/software
+}
+
+set app_root $eda_sw/cadence/xcelium/20.09.004
+
+# 软件环境
+setenv CADENCE_HOME $eda_sw/cadence
+
+# 应用环境变量
+setenv VRST_HOME $app_root
+
+# 可执行文件路径
+prepend-path PATH $app_root/tools/bin
+
+# 应用标识（用于选择 etc/apps.d 配置）
+setenv EDA_APP xcelium

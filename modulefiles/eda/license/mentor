@@ -1,0 +1,18 @@
+#%Module1.0
+
+proc ModulesHelp { } {
+    puts stderr "Mentor License Environment"
+}
+
+module-whatis "Mentor License Environment"
+
+conflict eda/license/mentor
+
+# license 文件根目录（可由站点环境覆盖；保持旧路径默认值）
+if { [info exists ::env(EDA_LICENSE_ROOT)] } {
+    set lic_root $::env(EDA_LICENSE_ROOT)
+} else {
+    set lic_root /CAD/License
+}
+
+setenv MGLS_LICENSE_FILE $lic_root/mentor_Linux180.dat

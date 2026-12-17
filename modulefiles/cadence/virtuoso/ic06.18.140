@@ -1,0 +1,53 @@
+#%Module1.0
+
+proc ModulesHelp { } {
+    puts stderr "Cadence Virtuoso IC06.18.140"
+}
+
+module-whatis "Cadence Virtuoso IC06.18.140"
+
+# 依赖基础环境
+module load eda/base
+
+# 厂商 license 统一加载
+module load eda/license/cadence
+
+# 软件安装根目录（优先使用环境变量）
+if { [info exists ::env(EDA_SOFTWARE_ROOT)] } {
+    set eda_sw $::env(EDA_SOFTWARE_ROOT)
+} else {
+    set eda_sw /shared/eda/software
+}
+
+set app_root $eda_sw/cadence/virtuoso/ic06.18.140
+
+# 软件环境
+setenv CADENCE_HOME $eda_sw/cadence
+
+# 应用环境变量
+setenv CDS_SITE $eda_sw/cadence
+setenv CDSHOME $app_root
+setenv IC_INST_DIR $app_root
+setenv CDS $app_root
+setenv OA_HOME $app_root/oa_v22.60.043
+setenv CDS_AUTO_64BIT ALL
+setenv CLS_CDSD_COMPATIBILITY_LOCKING NO
+setenv DD_DONT_DO_OS_LOCKS SET
+setenv CDS_Netlisting_Mode Analog
+setenv CDS_LOG_VERSION pid
+if { [info exists ::env(HOME)] } {
+    setenv CDS_LOG_PATH $::env(HOME)/logfile
+}
+setenv SHLIB_PATH /usr/lib:/lib:/usr/lib/X11:$app_root/tools/lib:$app_root/tools/verilog/lib:$app_root/tools/leapfrog/lib
+prepend-path LD_LIBRARY_PATH $app_root/tools/lib
+
+# 可执行文件路径
+prepend-path PATH $app_root/tools/bin
+prepend-path PATH $app_root/tools/dfII/bin
+prepend-path PATH $app_root/tools/plot/bin
+prepend-path PATH $app_root/tools/dracula/bin
+prepend-path PATH $app_root/tools/dfII/etc/skill/hnl
+prepend-path PATH $app_root/tools/dfII/etc/skill/si/caplib
+
+# 应用标识（用于选择 etc/apps.d 配置）
+setenv EDA_APP virtuoso

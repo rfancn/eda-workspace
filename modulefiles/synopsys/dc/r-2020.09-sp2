@@ -1,0 +1,38 @@
+#%Module1.0
+
+proc ModulesHelp { } {
+    puts stderr "Synopsys Design Compiler R-2020.09-SP2"
+}
+
+module-whatis "Synopsys Design Compiler R-2020.09-SP2"
+
+# 依赖基础环境
+module load eda/base
+
+# 厂商 license 统一加载
+module load eda/license/synopsys
+
+# 软件安装根目录（优先使用环境变量）
+if { [info exists ::env(EDA_SOFTWARE_ROOT)] } {
+    set eda_sw $::env(EDA_SOFTWARE_ROOT)
+} else {
+    set eda_sw /shared/eda/software
+}
+
+set app_root $eda_sw/synopsys/dc/r-2020.09-sp2
+
+# 软件环境
+setenv SYNOPSYS_HOME $eda_sw/synopsys
+
+# 应用环境变量
+setenv synopsys $app_root
+setenv synopsys_root $app_root
+setenv synopsys_SYSTYPE AMD64_L24
+setenv SYNOPSYS_SYSTYPE AMD64_L24
+setenv AVANTI_SYSTYPE AMD64_L24
+
+# 可执行文件路径
+prepend-path PATH $app_root/amd64/syn/bin
+
+# 应用标识（用于选择 etc/apps.d 配置）
+setenv EDA_APP dc
