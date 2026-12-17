@@ -79,6 +79,12 @@ RES_REQ = rusage[mem=2000]
 End Application
 
 Begin Application
+NAME = simvision
+DESCRIPTION = Cadence SimVision
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
 NAME = afs
 DESCRIPTION = Mentor AFS
 RES_REQ = rusage[mem=2000]

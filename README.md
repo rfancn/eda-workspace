@@ -16,7 +16,7 @@
 - `site/` 站点定制层：全局环境变量 + 同名 modulefile 遮蔽/扩展
 - 内置全部应用的 LSF Application Profile，`install.sh` 默认幂等接入 `#INCLUDE`（也可 `install.sh lsf-apps` 单独执行）
 - 默认生成 `/etc/profile.d` 登录脚本（含 LSF 初始化），用户不需要手动 `module use`（也可 `install.sh profile` 单独执行）
-- GUI 应用（Virtuoso、Verdi、vManager、WaveView）通过 `eda-gui` 在本地 ETX/X11 桌面启动，默认阻止通过批处理提交
+- GUI 应用（Virtuoso、Verdi、vManager、WaveView、SimVision）通过 `eda-gui` 在本地 ETX/X11 桌面启动，默认阻止通过批处理提交
 - 内置安装脚本、测试和完整的用户/管理员文档
 
 ## 环境要求

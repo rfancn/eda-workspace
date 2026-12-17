@@ -307,7 +307,7 @@ EDA_DEFAULT_MODULE=${EDA_DEFAULT_MODULE:-cadence/spectre/20.10.073-isr1}
 
 `eda-top` 的 `MEM_REQ` 是 LSF 报告的内存请求值，不是实际使用量；其每槽/整作业语义取决于 `RESOURCE_RESERVE_PER_SLOT`。
 
-Virtuoso、Verdi、vManager、WaveView 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由对应 `etc/apps.d/<app>.conf` 提供。`eda-run` 和 `eda-submit` 会在 `EDA_JOB_TYPE=gui` 时拒绝提交，避免误把 GUI 应用送进批处理队列；确需无界面批处理时可设置 `EDA_JOB_TYPE=batch`。GUI 应用推荐用 `eda-gui <command>` 在本地 ETX/X11 桌面启动（自动加载默认 module 与探测 ETX 显示），不要通过 `bsub` 自动包装 GUI 启动命令，避免破坏 EDA 软件之间的调用关系。
+Virtuoso、Verdi、vManager、WaveView、SimVision 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由对应 `etc/apps.d/<app>.conf` 提供。`eda-run` 和 `eda-submit` 会在 `EDA_JOB_TYPE=gui` 时拒绝提交，避免误把 GUI 应用送进批处理队列；确需无界面批处理时可设置 `EDA_JOB_TYPE=batch`。GUI 应用推荐用 `eda-gui <command>` 在本地 ETX/X11 桌面启动（自动加载默认 module 与探测 ETX 显示），不要通过 `bsub` 自动包装 GUI 启动命令，避免破坏 EDA 软件之间的调用关系。
 
 ### 4.2 新增软件版本或应用
 

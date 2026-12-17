@@ -94,6 +94,7 @@ assert_eq "spectre|2|batch|logs" "$(config_values spectre)" "config: spectre"
 assert_eq "vcs|2|batch|logs" "$(config_values vcs)" "config: vcs"
 assert_eq "verdi|2|gui|logs" "$(config_values verdi)" "config: verdi"
 assert_eq "virtuoso|2|gui|logs" "$(config_values virtuoso)" "config: virtuoso"
+assert_eq "simvision|2|gui|logs" "$(config_values simvision)" "config: simvision"
 assert_eq "spectre|32|batch|logs" "$(config_values spectre EDA_DEFAULT_NCPU=32)" "config: user override"
 assert_eq "|2||logs" "$(config_values '../etc/passwd')" "config: invalid app ignored"
 
@@ -106,7 +107,7 @@ assert_contains "Default Module  : cadence/spectre/20.10.073-isr1" "$res_out" "e
 # 4.1 全量应用配置一致性：每个 modulefile EDA_APP 都有唯一 apps.d 与 LSF profile
 ALL_MOD_APPS=$(find "$ROOT/modulefiles" -type f -exec awk '$1=="setenv" && $2=="EDA_APP" {print $3}' {} + | sort -u)
 ALL_MOD_APP_COUNT=$(printf '%s\n' "$ALL_MOD_APPS" | grep -c .)
-assert_eq "29" "$ALL_MOD_APP_COUNT" "apps: modulefile EDA_APP count"
+assert_eq "30" "$ALL_MOD_APP_COUNT" "apps: modulefile EDA_APP count"
 
 ALL_PROFILES=$(awk '$1=="NAME" && $2=="=" {print $3}' "$ROOT/etc/lsf/lsb.applications.eda" | tr -d '\r')
 dup_profile_out=$(printf '%s\n' "$ALL_PROFILES" | sort | uniq -d)
@@ -339,7 +340,7 @@ EOF
         chmod +x "$GUI_BIN/$_c"
     done
 done
-assert_eq "4" "$GUI_APP_COUNT" "eda-gui: GUI app count"
+assert_eq "5" "$GUI_APP_COUNT" "eda-gui: GUI app count"
 
 for _conf in "$ROOT"/etc/apps.d/*.conf; do
     _jt=$( . "$_conf" >/dev/null 2>&1; printf '%s' "${EDA_JOB_TYPE:-}" )
@@ -425,7 +426,7 @@ assert_eq "0" "$?" "eda-gui: -- separator rc"
 assert_contains "ARG=[--flag]" "$(cat "$GUI_ARGV" 2>/dev/null)" "eda-gui: -- separator argv"
 
 # GUI 命令在 eda-run / eda-interactive 命令模式中提前拦截，不自动加载 module
-for _gc in virtuoso verdi vmanager wv; do
+for _gc in virtuoso verdi vmanager wv simvision; do
     _early_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/logs" "$ROOT/bin/eda-run" --dry-run "$_gc" 2>&1)
     assert_eq "1" "$?" "eda-run: GUI early block rc ($_gc)"
     assert_contains "eda-gui" "$_early_out" "eda-run: GUI block hints eda-gui ($_gc)"
@@ -656,12 +657,14 @@ resolve_out=$(EDA_ROOT="$ROOT" sh -c '
     printf "%s\n" "$(eda_resolve_app simv)"
     printf "%s\n" "$(eda_resolve_app spectre)"
     printf "%s\n" "$(eda_resolve_app verdi)"
+    printf "%s\n" "$(eda_resolve_app simvision)"
     printf "[%s]\n" "$(eda_resolve_app unknown_cmd)"
 ')
 assert_eq "vcs
 vcs
 spectre
 verdi
+simvision
 []" "$resolve_out" "resolve: command names map to app policies"
 
 # vcs+verdi 混载上下文：EDA_APP=verdi 时按命令仍解析出 vcs

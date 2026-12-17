@@ -27,6 +27,7 @@ Examples:
   eda-gui virtuoso
   eda-gui verdi &
   eda-gui vmanager -gui
+  eda-gui simvision
   eda-gui --module synopsys/verdi/n-2017.12-sp2 verdi
 EOF
 }
@@ -65,7 +66,7 @@ fi
 EDA_RESOLVED_APP=$(eda_resolve_app "$(basename "$CMD_NAME")")
 if [ -z "$EDA_RESOLVED_APP" ]; then
     eda_error "Unsupported GUI application: $(basename "$CMD_NAME")"
-    echo "eda-gui only launches applications configured with EDA_JOB_TYPE=gui in $EDA_ROOT/etc/apps.d (e.g. virtuoso, verdi, vmanager, wv)." >&2
+    echo "eda-gui only launches applications configured with EDA_JOB_TYPE=gui in $EDA_ROOT/etc/apps.d (e.g. virtuoso, verdi, vmanager, wv, simvision)." >&2
     exit 1
 fi
 
