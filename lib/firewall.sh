@@ -308,7 +308,7 @@ firewall_emit_rule() {
     _fw_er_src=$1
     _fw_er_port=$2
     _fw_er_proto=$3
-    _fw_er_rule="rule family=\"ipv4\" source address=\"${_fw_er_src}/32\" port port=\"${_fw_er_port}\" protocol=\"${_fw_er_proto}\" accept"
+    _fw_er_rule="rule family=\"ipv4\" source address=\"${_fw_er_src}/24\" port port=\"${_fw_er_port}\" protocol=\"${_fw_er_proto}\" accept"
     if [ "$FIREWALL_ACTION" = add ]; then
         if [ "$DRY_RUN" -eq 1 ]; then
             printf "DRY-RUN: firewall-cmd --permanent --add-rich-rule '%s'\n" "$_fw_er_rule"

@@ -92,7 +92,7 @@ sudo ./install.sh --prefix /shared/eda
 
 - **节点信息来源**：优先读取 `--lsf-root`/`LSF_ENVDIR` 下的 `lsf.conf`（`LSF_MASTER_LIST`、`LSF_LIM_PORT`、`LSF_RES_PORT`、`LSB_MBD_PORT`、`LSB_SBD_PORT`、`LSB_QUERY_PORT`、`LSF_NIOS_PORT_RANGE`）和 `lsf.cluster.*` 的 `Host` 段（`server=1` 与排除 master 后为计算节点，`server=0` 为 client 节点），主机名解析为 IPv4。未能获取到某类节点时，脚本会交互式提示输入（空格或逗号分隔的主机名/IP，`-` 表示该类节点为空）。
 - **节点类型**：执行时总是提示选择当前节点类型：`1) master`、`2) client`、`3) compute`；若本机 IP 命中解析出的某类节点会作为默认值（回车采用）。
-- **规则范围**：仅对解析出的 LSF 节点 IP 放行，不使用 trusted zone：
+- **规则范围**：仅对解析出的 LSF 节点 IP 所在 `/24` 网段（`source address="<ip>/24"`）放行，不使用 trusted zone：
   - `master`：来自其他节点（client/compute）的 LIM 7869/TCP+UDP、mbatchd 6881/TCP、query 端口（若配置）TCP；
   - `client`：来自其他节点的 NIOS 端口段 TCP（用于 `bsub -Is` / `eda-interactive`）；
   - `compute`：来自其他节点的 LIM 7869/TCP+UDP、RES 6878/TCP；来自 master 的 sbatchd 6882/TCP；来自 client/master 的 RES 动态端口段（读取本机 `/proc/sys/net/ipv4/ip_local_port_range`）；以及 NIOS 端口段 TCP。
