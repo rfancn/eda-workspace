@@ -1,7 +1,7 @@
 #!/bin/sh
 
 # EDA Workspace 安装脚本
-# 用法: ./install.sh [options] [full|package|profile|lsf-apps]
+# 用法: ./install.sh [options] [full|package|profile|lsf-apps|add-firewall-rules|remove-firewall-rules]
 
 set -u
 
@@ -19,16 +19,23 @@ if [ ! -r "$SCRIPT_DIR/lib/profile.sh" ]; then
     exit 1
 fi
 . "$SCRIPT_DIR/lib/profile.sh"
+if [ ! -r "$SCRIPT_DIR/lib/firewall.sh" ]; then
+    echo "ERROR: Missing installer library: $SCRIPT_DIR/lib/firewall.sh" >&2
+    exit 1
+fi
+. "$SCRIPT_DIR/lib/firewall.sh"
 
 usage() {
     cat <<EOF
 Usage: $0 [options] [mode]
 
 Modes:
-  full        安装/升级包 + 生成登录脚本 + 接入 LSF profiles（默认）
-  package     仅安装/升级包文件
-  profile     仅生成 /etc/profile.d/eda.sh 和 eda.csh
-  lsf-apps    仅接入 LSF Application Profile
+  full                   安装/升级包 + 生成登录脚本 + 接入 LSF profiles（默认）
+  package                仅安装/升级包文件
+  profile                仅生成 /etc/profile.d/eda.sh 和 eda.csh
+  lsf-apps               仅接入 LSF Application Profile
+  add-firewall-rules     在当前节点按角色添加 LSF firewalld 规则
+  remove-firewall-rules  在当前节点按角色移除 LSF firewalld 规则
 
 Options:
   --prefix DIR      安装目录（默认 /shared/eda）
@@ -77,7 +84,7 @@ while [ $# -gt 0 ]; do
         *)
             [ "$MODE_SET" -eq 0 ] || { echo "ERROR: Only one mode may be specified." >&2; usage >&2; exit 2; }
             case "$1" in
-                full|package|profile|lsf-apps) MODE=$1 ;;
+                full|package|profile|lsf-apps|add-firewall-rules|remove-firewall-rules) MODE=$1 ;;
                 *)
                     echo "ERROR: Unknown mode: $1" >&2
                     usage >&2
@@ -189,6 +196,7 @@ prompt_path() {
     [ -n "$_answer" ] || _answer=$_default
     printf '%s' "$_answer"
 }
+
 
 if [ "$MODE" = full ] || [ "$MODE" = package ]; then
 
@@ -341,6 +349,10 @@ if [ "$MODE" = full ] || [ "$MODE" = lsf-apps ]; then
         echo "已插入: $INCLUDE_LINE"
         echo "下一步: 由 LSF 管理员执行 badmin reconfig，然后用 bapp -l 验证。"
     fi
+fi
+
+if [ "$MODE" = add-firewall-rules ] || [ "$MODE" = remove-firewall-rules ]; then
+    firewall_main
 fi
 
 if { [ "$MODE" = full ] || [ "$MODE" = package ]; } && [ "$DRY_RUN" -eq 0 ]; then

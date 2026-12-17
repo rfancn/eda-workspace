@@ -1999,6 +1999,94 @@ EOF
     assert_contains "_eda_run" "$comp_load" "completion: registered by profile.d"
 fi
 
+# 26. install.sh add-firewall-rules / remove-firewall-rules
+FW_CONF="$TMP_ROOT/fw-conf"
+mkdir -p "$FW_CONF"
+cat > "$FW_CONF/lsf.conf" <<'EOF'
+#LSF_MASTER_LIST="198.51.100.99"
+LSF_LIM_PORT=17869
+LSF_RES_PORT=16878 # RES 端口
+LSB_MBD_PORT=16881
+LSB_SBD_PORT=16882
+LSB_QUERY_PORT=16891
+LSF_MASTER_LIST="198.51.100.11"
+LSF_NIOS_PORT_RANGE="21000 21099"
+EOF
+cat > "$FW_CONF/lsf.cluster.cluster1" <<'EOF'
+# lsf.cluster(5)
+Begin ClusterAdmins
+Administrators = lsfadmin
+End ClusterAdmins
+
+Begin Host
+HOSTNAME model type server RESOURCES #Keywords
+#198.51.100.98 ! ! 1 (ignored)
+198.51.100.11 ! ! 1 (mg)
+198.51.100.13 ! ! 1 ()
+198.51.100.12 Intel_Platinum X86_64 0 ()
+End Host
+EOF
+# 备份文件不应干扰集群文件识别
+cp "$FW_CONF/lsf.cluster.cluster1" "$FW_CONF/lsf.cluster.cluster1.bak.20261216172758"
+
+fw_master_out=$(printf '1\n' | LSF_ENVDIR="$FW_CONF" "$ROOT/install.sh" add-firewall-rules --dry-run 2>&1)
+fw_master_rc=$?
+assert_eq "0" "$fw_master_rc" "firewall master: dry-run exit"
+assert_contains "节点类型: master" "$fw_master_out" "firewall master: role selected"
+assert_contains 'source address="198.51.100.12/32" port port="17869" protocol="tcp"' "$fw_master_out" "firewall master: client LIM tcp"
+assert_contains 'source address="198.51.100.13/32" port port="17869" protocol="udp"' "$fw_master_out" "firewall master: compute LIM udp"
+assert_contains 'source address="198.51.100.12/32" port port="16881" protocol="tcp"' "$fw_master_out" "firewall master: mbatchd port"
+assert_contains 'source address="198.51.100.12/32" port port="16891" protocol="tcp"' "$fw_master_out" "firewall master: query port"
+assert_contains 'source address="198.51.100.13/32" port port="21000-21099" protocol="tcp"' "$fw_master_out" "firewall master: NIOS range"
+assert_contains "DRY-RUN: firewall-cmd --reload" "$fw_master_out" "firewall master: reload in dry-run"
+
+fw_client_out=$(printf '2\n' | LSF_ENVDIR="$FW_CONF" "$ROOT/install.sh" add-firewall-rules --dry-run 2>&1)
+assert_contains "节点类型: client" "$fw_client_out" "firewall client: role selected"
+assert_contains 'source address="198.51.100.13/32" port port="21000-21099" protocol="tcp"' "$fw_client_out" "firewall client: NIOS range from compute"
+case "$fw_client_out" in
+    *'port port="17869"'*) fail "firewall client: should not open LIM port" ;;
+    *) pass "firewall client: should not open LIM port" ;;
+esac
+
+fw_dyn_range=$(awk '{print $1"-"$2}' /proc/sys/net/ipv4/ip_local_port_range 2>/dev/null)
+[ -n "$fw_dyn_range" ] || fw_dyn_range="32768-60999"
+fw_compute_out=$(printf '3\n' | LSF_ENVDIR="$FW_CONF" "$ROOT/install.sh" remove-firewall-rules --dry-run 2>&1)
+assert_contains "节点类型: compute" "$fw_compute_out" "firewall compute: role selected"
+assert_contains "DRY-RUN: firewall-cmd --permanent --remove-rich-rule 'rule family=\"ipv4\" source address=\"198.51.100.11/32\" port port=\"16878\" protocol=\"tcp\" accept'" "$fw_compute_out" "firewall compute: remove RES rule"
+assert_contains 'source address="198.51.100.11/32" port port="16882" protocol="tcp"' "$fw_compute_out" "firewall compute: sbatchd from master"
+assert_contains "port port=\"$fw_dyn_range\" protocol=\"tcp\"" "$fw_compute_out" "firewall compute: RES dynamic range"
+case "$fw_compute_out" in
+    *'source address="198.51.100.12/32" port port="16882"'*) fail "firewall compute: sbatchd must not allow client" ;;
+    *) pass "firewall compute: sbatchd must not allow client" ;;
+esac
+case "$fw_compute_out" in
+    *--add-rich-rule*) fail "firewall compute: remove must not add" ;;
+    *) pass "firewall compute: remove must not add" ;;
+esac
+
+# 缺失 LSF 配置时交互式提示节点信息
+fw_prompt_out=$(printf '198.51.100.11\n198.51.100.12\n198.51.100.13\n1\n' | \
+    LSF_ENVDIR="$TMP_ROOT/no-such-conf" "$ROOT/install.sh" add-firewall-rules --dry-run 2>&1)
+fw_prompt_rc=$?
+assert_eq "0" "$fw_prompt_rc" "firewall prompt: exit"
+assert_contains "未从 LSF 配置获取到 master 节点" "$fw_prompt_out" "firewall prompt: master prompt"
+assert_contains "未从 LSF 配置获取到 client 节点" "$fw_prompt_out" "firewall prompt: client prompt"
+assert_contains "未从 LSF 配置获取到 计算节点" "$fw_prompt_out" "firewall prompt: compute prompt"
+assert_contains 'source address="198.51.100.12/32" port port="7869" protocol="tcp"' "$fw_prompt_out" "firewall prompt: uses prompted IPs"
+assert_contains "LSF_NIOS_PORT_RANGE" "$fw_prompt_out" "firewall prompt: NIOS warning"
+
+# 输入提前结束应报错退出而不是死循环
+fw_eof_out=$(printf '' | LSF_ENVDIR="$TMP_ROOT/no-such-conf" "$ROOT/install.sh" add-firewall-rules --dry-run 2>&1)
+fw_eof_rc=$?
+assert_eq "2" "$fw_eof_rc" "firewall eof: exit 2"
+assert_contains "输入结束" "$fw_eof_out" "firewall eof: message"
+
+# 非法节点类型
+fw_bad_out=$(printf '9\n' | LSF_ENVDIR="$FW_CONF" "$ROOT/install.sh" add-firewall-rules --dry-run 2>&1)
+fw_bad_rc=$?
+assert_eq "2" "$fw_bad_rc" "firewall bad role: exit 2"
+assert_contains "无效的节点类型" "$fw_bad_out" "firewall bad role: message"
+
 echo
 echo "Passed: $passed"
 echo "Failed: $failed"

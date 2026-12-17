@@ -67,6 +67,8 @@ sudo ./install.sh --prefix /shared/eda
 | `package` | 仅安装/升级包文件（非 root、无 LSF 的开发机） |
 | `profile` | 仅生成 `/etc/profile.d/eda.sh\|csh`（客户机、只读共享安装） |
 | `lsf-apps` | 仅接入 LSF Application Profile（LSF 管理节点） |
+| `add-firewall-rules` | 在当前节点按节点角色添加 LSF firewalld 规则（交互式选择节点类型） |
+| `remove-firewall-rules` | 在当前节点按节点角色移除本工具添加的 LSF firewalld 规则 |
 
 常用选项：
 
@@ -83,6 +85,19 @@ sudo ./install.sh --prefix /shared/eda
 默认在安装完成后依次交互提示 `LSF_ROOT` 和 `EDA_ROOT`（回车沿用默认值）；stdin 非 TTY 时直接使用默认值，适合自动化。生成成功后，若存在 `/etc/profile.d/lsf.sh`、`lsf.csh`，会改名为 `.bak.<时间戳>` 停用，避免 LSF profile 被重复 source。
 
 默认会保留已有的 `etc/eda.conf` 和 `etc/apps.d/*.conf`，避免升级时覆盖站点配置。`etc/lsf` 和 `etc/profile.d` 随包更新；`site/` 只创建骨架，不覆盖站点内容。
+
+### 2.1 防火墙规则（add-firewall-rules / remove-firewall-rules）
+
+`install.sh add-firewall-rules` 和 `install.sh remove-firewall-rules` 在当前节点本机维护 LSF 所需的 firewalld rich rules（需要 root 和运行中的 firewalld；可先用 `--dry-run` 预览）。
+
+- **节点信息来源**：优先读取 `--lsf-root`/`LSF_ENVDIR` 下的 `lsf.conf`（`LSF_MASTER_LIST`、`LSF_LIM_PORT`、`LSF_RES_PORT`、`LSB_MBD_PORT`、`LSB_SBD_PORT`、`LSB_QUERY_PORT`、`LSF_NIOS_PORT_RANGE`）和 `lsf.cluster.*` 的 `Host` 段（`server=1` 与排除 master 后为计算节点，`server=0` 为 client 节点），主机名解析为 IPv4。未能获取到某类节点时，脚本会交互式提示输入（空格或逗号分隔的主机名/IP，`-` 表示该类节点为空）。
+- **节点类型**：执行时总是提示选择当前节点类型：`1) master`、`2) client`、`3) compute`；若本机 IP 命中解析出的某类节点会作为默认值（回车采用）。
+- **规则范围**：仅对解析出的 LSF 节点 IP 放行，不使用 trusted zone：
+  - `master`：来自其他节点（client/compute）的 LIM 7869/TCP+UDP、mbatchd 6881/TCP、query 端口（若配置）TCP；
+  - `client`：来自其他节点的 NIOS 端口段 TCP（用于 `bsub -Is` / `eda-interactive`）；
+  - `compute`：来自其他节点的 LIM 7869/TCP+UDP、RES 6878/TCP；来自 master 的 sbatchd 6882/TCP；来自 client/master 的 RES 动态端口段（读取本机 `/proc/sys/net/ipv4/ip_local_port_range`）；以及 NIOS 端口段 TCP。
+- **NIOS**：若 `lsf.conf` 未配置 `LSF_NIOS_PORT_RANGE`，脚本会跳过 NIOS 规则并给出 WARNING（不会自动修改 LSF 配置）；需先配置该范围（格式规范化为 `起始-结束`），交互式作业的回调端口才能被匹配。
+- 规则使用 `firewall-cmd --permanent --add-rich-rule/--remove-rich-rule` 幂等增删，变更后执行 `firewall-cmd --reload`。重复执行时已存在/不存在的规则会跳过。
 
 也可以手动部署。**手工部署仅适用于首次部署；升级必须使用 `install.sh`**（它按 §10 的所有权边界整体替换包属目录）。如果目标已有 `etc/`，不要直接覆盖，至少先备份 `etc/eda.conf` 与 `etc/apps.d/`；`site/modulefiles` 骨架仅由 `install.sh` 创建，手工部署需自行创建：
 

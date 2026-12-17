@@ -66,6 +66,8 @@ sudo ./install.sh --prefix /shared/eda
 | `install.sh profile` | 仅生成 `/etc/profile.d/eda.sh\|csh` |
 | `install.sh lsf-apps` | 仅接入 LSF Application Profile |
 | `install.sh package` | 仅安装/升级包文件（非 root、无 LSF 的开发机） |
+| `install.sh add-firewall-rules` | 在当前节点按角色添加 LSF firewalld 规则（交互式选择 master / client / compute） |
+| `install.sh remove-firewall-rules` | 在当前节点按角色移除本工具添加的 LSF firewalld 规则 |
 
 ```sh
 ./install.sh --prefix "$HOME/eda" package
