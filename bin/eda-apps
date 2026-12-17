@@ -11,7 +11,7 @@ fi
 eda_require_module
 
 echo "EDA applications and default modules:"
-printf '  %-10s %-16s %-32s %s\n' "APP" "COMMANDS" "DEFAULT MODULE" "STATUS"
+printf '  %-12s %-24s %-38s %s\n' "APP" "COMMANDS" "DEFAULT MODULE" "STATUS"
 for _conf in "$EDA_ROOT"/etc/apps.d/*.conf; do
     [ -r "$_conf" ] || continue
     _app=$(basename "$_conf" .conf)
@@ -32,10 +32,10 @@ for _conf in "$EDA_ROOT"/etc/apps.d/*.conf; do
     else
         _status="not in PATH (auto-load)"
     fi
-    printf '  %-10s %-16s %-32s %s\n' "$_app" "$_commands" "$_module" "$_status"
+    printf '  %-12s %-24s %-38s %s\n' "$_app" "$_commands" "$_module" "$_status"
 done
 echo
 echo "Current loaded modules: run 'eda-info' or 'module list'."
 echo
 echo "Available modules:"
-module avail cadence synopsys
+module avail cadence synopsys mentor atec

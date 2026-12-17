@@ -7,7 +7,7 @@ EDA Job Environment
 Environment:
   module avail
   module avail cadence synopsys
-  module load cadence/spectre/23.1
+  module load cadence/spectre/20.10.073-isr1
   eda-info
   eda-resources
   eda-apps
@@ -15,12 +15,18 @@ Environment:
 Job Submission:
   eda-run spectre input.scs
   eda-run --cpu 16 spectre input.scs
-  eda-run --module cadence/spectre/23.1 spectre input.scs
+  eda-run --module cadence/spectre/20.10.073-isr1 spectre input.scs
   eda-submit run_simulation.sh
 
 Interactive:
   eda-interactive
   eda-interactive --cpu 8
+
+Local GUI (ETX / X11 desktop):
+  eda-gui virtuoso
+  eda-gui verdi &
+  eda-gui vmanager -gui
+  eda-gui --module synopsys/verdi/n-2017.12-sp2 verdi
 
 Job Management:
   eda-jobs

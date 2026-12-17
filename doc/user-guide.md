@@ -15,7 +15,7 @@ command -v bsub
 登录后加载项目所需的软件版本：
 
 ```sh
-module load cadence/spectre/23.1
+module load cadence/spectre/20.10.073-isr1
 ```
 
 也可以不手动加载：`eda-run` / `eda-interactive --` 发现命令不在 `PATH` 时，会自动加载 `etc/apps.d/<app>.conf` 里的 `EDA_DEFAULT_MODULE`。已手动加载的版本优先；需要指定其他版本时用 `--module`。
@@ -36,6 +36,7 @@ eda-info
 | --- | --- | --- |
 | `eda-run` | 提交批处理作业 | `bsub` |
 | `eda-interactive` | 申请交互式计算资源 | `bsub -Is` |
+| `eda-gui` | 在本地 ETX/X11 桌面启动 GUI 应用 | 本地进程（不经过 LSF） |
 | `eda-jobs` | 查看自己的作业 | `bjobs` |
 | `eda-log` | 查看作业日志 | `bpeek` / 日志文件 |
 | `eda-cancel` | 取消作业 | `bkill` |
@@ -102,7 +103,7 @@ eda-run --cpu 16 spectre input.scs
 eda-run --job-name chip_top_corner_ss spectre input.scs
 
 # 本次使用指定版本的 module
-eda-run --module cadence/spectre/23.2 spectre input.scs
+eda-run --module cadence/spectre/20.10.073-isr1 spectre input.scs
 
 # 只检查最终的 bsub 参数，不实际提交（同时显示 Module 与 Command 路径）
 eda-run --dry-run spectre input.scs
@@ -126,7 +127,7 @@ eda-run --memory 8 spectre input.scs
 - 内存、License、节点约束默认由 Application Profile 统一管理；需要覆盖内存时使用 `--memory N`，单位为 G，只填数字（如 `--memory 8` 表示 8G，内部按 1G = 1000MB 换算为 `-R "rusage[mem=8000]"`），不建议手写复杂 `-R` 表达式。
 - 未指定作业名时，使用命令的 basename 作为作业名。
 - 默认 CPU、LSF Profile、日志目录等来自 `etc/eda.conf` 和 `etc/apps.d`，修改后对下一次命令生效，不需要重新 `module load`。
-- 策略按提交的命令名解析（`etc/apps.d/*.conf` 中的 `EDA_APP_COMMANDS`），例如 `spectre`、`vcs`、`simv`、`verdi`、`virtuoso`。解析不到时回退到当前 module 的 `EDA_APP`，再回退到 `generic`。对 `eda-run` 和 `eda-interactive --` 命令模式，不同 module 混载不会再误拦或错用策略。
+- 策略按提交的命令名解析（`etc/apps.d/*.conf` 中的 `EDA_APP_COMMANDS`），例如 `spectre`、`vcs`、`simv`、`verdi`、`virtuoso`、`innovus`、`dc_shell`、`calibre` 等；完整列表可用 `eda-apps` 查看。解析不到时回退到当前 module 的 `EDA_APP`，再回退到 `generic`。对 `eda-run` 和 `eda-interactive --` 命令模式，不同 module 混载不会再误拦或错用策略。
 - 命令不在 `PATH` 时，`eda-run` / `eda-interactive --` 会先尝试加载应用的 `EDA_DEFAULT_MODULE`；加载后再次校验命令，失败则不提交。用户已加载的版本优先；`--module` 指定时总是加载。
 - 提交前会预检（`bapp` 可用时）：命令仍不可用，或 Application Profile 未定义时，当场报错并给出 `module load` / `--module` / 管理员部署提示，不会把错误留到计算节点。`--dry-run` 仅跳过 profile 预检（无需 `bapp`）；仍会在 wrapper 子进程内加载 module 以便显示真实 `Command` 路径。
 - 提交成功且从 bsub 输出中提取到 jobid 时，回显 `Next steps`（`eda-log -f` / `eda-top` / `eda-cancel`），退出码透传。LSF 的 `-o`/`-e` 日志在作业结束后才拷回共享目录；作业运行中请用 `eda-log -f`（底层 `bpeek`）查看实时输出。
@@ -160,7 +161,7 @@ eda-interactive --cpu 8
 eda-interactive --cpu 8 -- ./simv +args
 
 # Shell 模式启动前加载指定 module
-eda-interactive --module cadence/spectre/23.1
+eda-interactive --module cadence/spectre/20.10.073-isr1
 ```
 
 默认 Application Profile：命令模式取解析后应用的 `EDA_LSF_APP`（如 `simv`→`vcs`），Shell 模式取 `etc/eda.conf` 的交互默认（默认 `generic`）。可用 `--profile` 临时覆盖，与 `eda-run --profile` 语义相同。
@@ -169,7 +170,32 @@ eda-interactive --module cadence/spectre/23.1
 
 直接跟位置参数而不使用 `--` 会报 `Unexpected argument` 并提示改用 `--`。
 
-`eda-interactive` 只是申请交互式资源，不等于 ETX 图形桌面。Virtuoso、Verdi 等 GUI 应用应继续通过 ETX 会话机制启动。交互式作业不写提交审计，也不回显 `Next steps`。
+`eda-interactive` 只是申请交互式资源，不等于 ETX 图形桌面。Virtuoso、Verdi、vManager、WaveView 等 GUI 应用应使用 `eda-gui` 在 ETX 桌面中启动（见 §4.1）。交互式作业不写提交审计，也不回显 `Next steps`。
+
+### 4.1 本地 GUI 应用（eda-gui）
+
+`eda-gui` 专门用于在本地 ETX/X11 图形桌面启动 GUI 应用，**不经过 LSF**：
+
+```sh
+eda-gui virtuoso
+eda-gui verdi &
+eda-gui vmanager -gui
+eda-gui --module synopsys/verdi/n-2017.12-sp2 verdi
+```
+
+| 参数 | 含义 | 默认值 |
+| --- | --- | --- |
+| `--module` | 启动前加载的 module（总是加载并优先） | 命令缺失时使用 `etc/apps.d/<app>.conf` 的 `EDA_DEFAULT_MODULE` |
+| `--help` | 帮助 | — |
+
+行为说明：
+
+- 只允许 `EDA_JOB_TYPE=gui` 的应用（当前为 `virtuoso`、`verdi`、`vmanager`、`wv`）；传入批处理应用（如 `spectre`）会报错并提示改用 `eda-run` / `eda-interactive`。
+- 命令不在 `PATH` 时自动加载 `apps.d` 的默认 module；已加载版本优先，`--module` 可覆盖。
+- `DISPLAY` 已设置时直接使用；未设置时自动探测当前用户正在运行的 ETX 会话显示（如 `:2`）并导出 `DISPLAY`；两者都没有时报错并提示在 ETX 桌面终端中运行或使用 SSH X11 转发。
+- 直接 `exec` 目标命令，参数原样透传；需要终端立即返回时在命令后加 `&`。
+- 输出 `Module:` / `Command:` / 自动探测的 `DISPLAY:` 到 stderr，不污染应用标准输出。
+- Bash 补全按 `EDA_JOB_TYPE` 过滤：`eda-run` 只补全批处理命令，`eda-gui` 只补全 GUI 命令。
 
 `eda-interactive` 同样支持 `--memory N`（单位 G，只填数字，如 `--memory 8` 表示 8G）覆盖 Application Profile 的默认内存请求。`--module` 用于加载软件 module，与内存无关。
 
@@ -275,7 +301,7 @@ Total Requested MEM: 40GB
 
 ```sh
 cd /shared/workspace/zhangsan/project01
-module load cadence/spectre/23.1
+module load cadence/spectre/20.10.073-isr1
 eda-run spectre input/input.scs
 eda-jobs
 eda-log 12345
@@ -378,14 +404,14 @@ eda-submit run_simulation.sh -n 16
 所有 `eda-*` 命令都是 POSIX Shell 可执行文件，不依赖 `.bashrc` 或 Bash 函数，因此 Bash、C Shell 与 ETX 会话中均可直接使用：
 
 ```sh
-module load cadence/spectre/23.1
+module load cadence/spectre/20.10.073-isr1
 eda-run spectre input.scs
 ```
 
 C Shell 中同样执行：
 
 ```csh
-module load cadence/spectre/23.1
+module load cadence/spectre/20.10.073-isr1
 eda-run spectre input.scs
 ```
 

@@ -14,9 +14,9 @@
 - 命令参数安全转义，含空格/引号的参数不会被二次拆分
 - 提交审计：`$EDA_LOG_DIR/.eda-submit.log`（best-effort，不阻塞提交）
 - `site/` 站点定制层：全局环境变量 + 同名 modulefile 遮蔽/扩展
-- 内置 6 个 LSF Application Profile，`install.sh` 默认幂等接入 `#INCLUDE`（也可 `install.sh lsf-apps` 单独执行）
+- 内置全部应用的 LSF Application Profile，`install.sh` 默认幂等接入 `#INCLUDE`（也可 `install.sh lsf-apps` 单独执行）
 - 默认生成 `/etc/profile.d` 登录脚本（含 LSF 初始化），用户不需要手动 `module use`（也可 `install.sh profile` 单独执行）
-- GUI 应用（Virtuoso、Verdi）默认阻止通过批处理提交
+- GUI 应用（Virtuoso、Verdi、vManager、WaveView）通过 `eda-gui` 在本地 ETX/X11 桌面启动，默认阻止通过批处理提交
 - 内置安装脚本、测试和完整的用户/管理员文档
 
 ## 环境要求
@@ -114,13 +114,13 @@ C Shell 对应 `source "$EDA_ROOT/etc/profile.d/eda.csh"` 和 `/opt/lsf/conf/csh
 eda-run spectre input.scs
 
 # 指定本次使用的版本
-eda-run --module cadence/spectre/23.2 spectre input.scs
+eda-run --module cadence/spectre/20.10.073-isr1 spectre input.scs
 
 eda-jobs
 eda-log 12345
 ```
 
-也可以先手动 `module load cadence/spectre/23.1`；已加载的版本优先于默认值。
+也可以先手动 `module load cadence/spectre/20.10.073-isr1`；已加载的版本优先于默认值。
 
 交互式资源：
 
@@ -141,6 +141,7 @@ eda-top -f
 | --- | --- |
 | `eda-run` | 提交批处理作业 |
 | `eda-interactive` | 申请交互式计算资源 |
+| `eda-gui` | 在本地 ETX/X11 桌面启动 GUI 应用（不经过 LSF） |
 | `eda-jobs` | 查看自己的作业 |
 | `eda-log` | 查看作业日志 |
 | `eda-cancel` | 取消作业 |

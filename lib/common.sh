@@ -135,9 +135,24 @@ eda_quote() {
 eda_guard_gui() {
     if [ "${EDA_JOB_TYPE:-}" = "gui" ]; then
         eda_error "${EDA_APP:-This application} is a GUI application (EDA_JOB_TYPE=gui)."
-        echo "Use an ETX session instead, or set EDA_JOB_TYPE=batch to override." >&2
+        echo "Use 'eda-gui' in an ETX/X11 desktop session instead, or set EDA_JOB_TYPE=batch to override." >&2
         exit 1
     fi
+}
+
+# 读取应用配置中的默认 EDA_JOB_TYPE（忽略用户环境变量 EDA_JOB_TYPE 覆盖）
+# 用法: eda_app_job_type APP
+eda_app_job_type() {
+    _eda_jt_app=$1
+    (
+        unset EDA_JOB_TYPE
+        EDA_ROOT=${EDA_ROOT:-/shared/eda}
+        EDA_APP=$_eda_jt_app
+        export EDA_ROOT EDA_APP
+        [ -r "$EDA_ROOT/lib/config.sh" ] || exit 0
+        . "$EDA_ROOT/lib/config.sh" >/dev/null 2>&1
+        printf '%s' "${EDA_JOB_TYPE:-}"
+    )
 }
 
 # 日志目录创建与可写检查

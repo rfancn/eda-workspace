@@ -114,6 +114,13 @@ if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
     eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
 
+# 命令已映射到 GUI 应用时提前拦截，避免无意义地自动加载 module；EDA_JOB_TYPE=batch 仍可覆盖
+if [ -n "$EDA_RESOLVED_APP" ] && [ -z "${EDA_JOB_TYPE:-}" ] && [ "$(eda_app_job_type "$EDA_RESOLVED_APP")" = "gui" ]; then
+    EDA_APP=$EDA_RESOLVED_APP
+    EDA_JOB_TYPE=gui
+    eda_guard_gui
+fi
+
 # 自动加载判断只需探测默认 module；在子 shell 加载配置，避免用旧 EDA_APP 污染当前环境
 EDA_DEFAULT_MODULE_PROBE=""
 if [ -z "$MODULE_OVERRIDE" ] && ! command -v "$1" >/dev/null 2>&1; then

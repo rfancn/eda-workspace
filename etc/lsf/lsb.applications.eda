@@ -4,44 +4,195 @@
 # 然后 badmin reconfig 生效。站点定制请写本地 lsb.applications 自有段（避免同名），
 # 或复制本文件自维护后 include 自己的副本。mem 数值语义取决于
 # RESOURCE_RESERVE_PER_SLOT、资源单位与队列配置。
+# 注意：Application 段不支持 QUEUE 关键字（LSF 10.1 会告警忽略），队列由提交参数 -q 指定。
 
 Begin Application
 NAME = spectre
 DESCRIPTION = Cadence Spectre Simulation
-QUEUE = normal
 RES_REQ = rusage[mem=2000]
 End Application
 
 Begin Application
 NAME = spectre_highmem
 DESCRIPTION = Cadence Spectre High Memory
-QUEUE = highmem
 RES_REQ = rusage[mem=8000]
 End Application
 
 Begin Application
 NAME = vcs
 DESCRIPTION = Synopsys VCS Simulation
-QUEUE = normal
 RES_REQ = rusage[mem=2000]
 End Application
 
 Begin Application
 NAME = vcs_parallel
 DESCRIPTION = Synopsys VCS Parallel Simulation
-QUEUE = normal
 RES_REQ = rusage[mem=4000]
 End Application
 
 Begin Application
 NAME = verdi
 DESCRIPTION = Synopsys Verdi
-QUEUE = interactive
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = virtuoso
+DESCRIPTION = Cadence Virtuoso
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = atec
+DESCRIPTION = ATEC
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = innovus
+DESCRIPTION = Cadence Innovus
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = qrc
+DESCRIPTION = Cadence QRC
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = quantus
+DESCRIPTION = Cadence Quantus
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = vmanager
+DESCRIPTION = Cadence vManager
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = xcelium
+DESCRIPTION = Cadence Xcelium
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = afs
+DESCRIPTION = Mentor AFS
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = calibre
+DESCRIPTION = Mentor Calibre
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = tessent
+DESCRIPTION = Mentor Tessent
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = dc
+DESCRIPTION = Synopsys Design Compiler
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = formality
+DESCRIPTION = Synopsys Formality
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = fpga
+DESCRIPTION = Synopsys FPGA
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = hspice
+DESCRIPTION = Synopsys HSPICE
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = icc
+DESCRIPTION = Synopsys IC Compiler
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = icc2
+DESCRIPTION = Synopsys IC Compiler II
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = idq
+DESCRIPTION = Synopsys IDQ
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = lc
+DESCRIPTION = Synopsys Library Compiler
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = primetime
+DESCRIPTION = Synopsys PrimeTime
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = pwr
+DESCRIPTION = Synopsys PrimePower
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = siliconsmart
+DESCRIPTION = Synopsys SiliconSmart
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = spyglass
+DESCRIPTION = Synopsys SpyGlass
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = starrc
+DESCRIPTION = Synopsys StarRC
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = txs
+DESCRIPTION = Synopsys TXS
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = wv
+DESCRIPTION = Synopsys WaveView
+RES_REQ = rusage[mem=2000]
+End Application
+
+Begin Application
+NAME = xa
+DESCRIPTION = Synopsys XA
 RES_REQ = rusage[mem=2000]
 End Application
 
 Begin Application
 NAME = generic
 DESCRIPTION = Generic EDA Batch Job
-QUEUE = normal
 End Application

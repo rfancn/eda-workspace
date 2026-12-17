@@ -6,17 +6,29 @@
 
 ### Added
 
+- 新增 `eda-gui` 本地 GUI 启动命令：仅允许 `EDA_JOB_TYPE=gui` 应用，自动解析应用/默认 module，在 `DISPLAY` 未设置时自动探测当前用户的 ETX 会话显示，直接在本机启动 Virtuoso/Verdi/vManager/WaveView；附带 Bash 补全与全量测试
+- 基于最新 `modulefiles/` 补齐全部 EDA 应用：同步 Cadence/Synopsys/Mentor/ATEC 各版本 Modulefile，新增全部 29 个应用的 `etc/apps.d/<app>.conf`（默认 CPU=2、默认 module 与命令映射）及对应 LSF Application Profile
+- 测试覆盖全部应用与 `EDA_APP_COMMANDS`：逐个验证 `eda-apps` / `eda-info` / `eda-resources` / `eda-run` / `eda-interactive`（含 GUI 拦截、自动加载 module、--module 覆盖）及 modulefile 软件根目录回退
 - `install.sh add-firewall-rules` / `remove-firewall-rules`：按当前节点角色（master / client / compute，交互式选择）配置或移除 firewalld rich rules；优先从 `lsf.conf` 与 `lsf.cluster.*` 解析节点和端口信息，缺失时交互式提示输入；支持 `--dry-run`，幂等增删并按需放行 LIM/RES/sbatchd/查询端口、RES 动态端口及 NIOS 端口
 - Bash Tab 补全（`etc/completions/eda.bash`）：`eda-run` 第一个位置参数补齐 `etc/apps.d` 声明的命令（如 `spectre`、`simv`）与 PATH 命令，选项名及 `--profile`、`--queue`（分别来自 `bapp -l`、`bqueues`）取值补全；`install.sh` 随包部署，交互 Bash 登录后自动加载
 - `eda-run` / `eda-interactive` 新增 `--memory N`（单位为 G，只填数字如 `8`；按 1G = 1000MB 换算为 `bsub -R "rusage[mem=8000]"`）覆盖 Application Profile 默认内存请求
 
 ### Changed
 
+- `eda-run` / `eda-interactive` 命令模式对命令映射到的 GUI 应用在自动加载 module 前提前拦截，错误提示引导使用 `eda-gui`
+- Bash 补全按 `EDA_JOB_TYPE` 过滤：`eda-run` 不再提示 GUI 应用命令，`eda-gui` 仅提示 GUI 应用命令
 - `eda-run` / `eda-interactive` 选项统一为自解释长选项，去掉 bsub 风格短选项 `-n` / `-q` / `-J` / `-o` / `-m`；`--name` 改为 `--job-name`、`--log` 改为 `--log-dir`、`--app` 改为 `--profile`（对用户统一使用 profile 概念，不暴露 LSF 命名）
 - `--profile` 未定义时，错误提示补充 `bapp -l` 查询可用 profile
 
 ### Fixed
 
+- `etc/apps.d` 默认 module 统一指向实际存在的版本（Spectre 20.10.073-isr1、VCS T-2022.06、Verdi N-2017.12-SP2、Virtuoso IC06.18.140），修复自动加载与 `eda-apps` 默认版本失效
+- `modulefiles/eda/base` 软件根目录回退改为 `/shared/cad`，所有软件 Modulefile 同步修正，避免指向不存在的 `/shared/eda/software`
+- `synopsys/vcs-mx/n-2017.12-sp2` 的 `EDA_APP` 改为 `vcs`，与 vcs/simv 命令策略一致，避免 `--module` 加载时应用不匹配
+- LSF Application Profile 移除 LSF 10.1 不支持的 `QUEUE` 关键字，`badmin reconfig` 不再产生 bad keyword 告警
+- `eda-apps` 的 `module avail` 覆盖 cadence/synopsys/mentor/atec 全部软件类别
+- `install.sh add/remove-firewall-rules` 在显式 `LSF_ENVDIR` 指向不存在目录时不再回退 `/opt/lsf/conf`，避免误用宿主机 LSF 配置
+- 测试用例隔离登录环境（`env -i`），避免真实集群导出的 `module` 函数与继承的 `MODULEPATH` 影响结果
 - `eda-run` / `eda-interactive` 改为在 module 加载后按最终 `EDA_APP` 加载应用配置，`--module` 显式指定的 module 策略不再被忽略
 - `eda-run --dry-run` 不再创建日志目录；末行命令词使用解析后的绝对路径，可直接复制到未加载 module 的 shell 执行
 - profile 预检与 `eda-resources` 改为完整名称精确匹配，`spectre` 不再误命中 `spectre.highmem` / `spectre-old`

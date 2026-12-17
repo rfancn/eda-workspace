@@ -206,9 +206,13 @@ firewall_find_confdir() {
         printf '%s' "$LSF_ROOT_OPT/conf"
         return 0
     fi
-    if [ -n "${LSF_ENVDIR:-}" ] && [ -d "$LSF_ENVDIR" ]; then
-        printf '%s' "$LSF_ENVDIR"
-        return 0
+    # 显式 LSF_ENVDIR 优先且不再回退 /opt/lsf/conf，避免测试或站点指定错误目录时读到宿主机配置
+    if [ -n "${LSF_ENVDIR:-}" ]; then
+        if [ -d "$LSF_ENVDIR" ]; then
+            printf '%s' "$LSF_ENVDIR"
+            return 0
+        fi
+        return 1
     fi
     if [ -d /opt/lsf/conf ]; then
         printf '%s' /opt/lsf/conf

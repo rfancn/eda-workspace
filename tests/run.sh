@@ -90,18 +90,357 @@ config_values() {
     )
 }
 
-assert_eq "spectre|8|batch|logs" "$(config_values spectre)" "config: spectre"
-assert_eq "vcs|8|batch|logs" "$(config_values vcs)" "config: vcs"
+assert_eq "spectre|2|batch|logs" "$(config_values spectre)" "config: spectre"
+assert_eq "vcs|2|batch|logs" "$(config_values vcs)" "config: vcs"
 assert_eq "verdi|2|gui|logs" "$(config_values verdi)" "config: verdi"
-assert_eq "|2|gui|logs" "$(config_values virtuoso)" "config: virtuoso"
+assert_eq "virtuoso|2|gui|logs" "$(config_values virtuoso)" "config: virtuoso"
 assert_eq "spectre|32|batch|logs" "$(config_values spectre EDA_DEFAULT_NCPU=32)" "config: user override"
 assert_eq "|2||logs" "$(config_values '../etc/passwd')" "config: invalid app ignored"
 
 # 4. eda-resources
 res_out=$(EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-resources")
 assert_contains "LSF Profile     : spectre" "$res_out" "eda-resources: spectre profile"
-assert_contains "Default CPU     : 8" "$res_out" "eda-resources: spectre cpu"
-assert_contains "Default Module  : cadence/spectre/23.1" "$res_out" "eda-resources: spectre default module"
+assert_contains "Default CPU     : 2" "$res_out" "eda-resources: spectre cpu"
+assert_contains "Default Module  : cadence/spectre/20.10.073-isr1" "$res_out" "eda-resources: spectre default module"
+
+# 4.1 全量应用配置一致性：每个 modulefile EDA_APP 都有唯一 apps.d 与 LSF profile
+ALL_MOD_APPS=$(find "$ROOT/modulefiles" -type f -exec awk '$1=="setenv" && $2=="EDA_APP" {print $3}' {} + | sort -u)
+ALL_MOD_APP_COUNT=$(printf '%s\n' "$ALL_MOD_APPS" | grep -c .)
+assert_eq "29" "$ALL_MOD_APP_COUNT" "apps: modulefile EDA_APP count"
+
+ALL_PROFILES=$(awk '$1=="NAME" && $2=="=" {print $3}' "$ROOT/etc/lsf/lsb.applications.eda" | tr -d '\r')
+dup_profile_out=$(printf '%s\n' "$ALL_PROFILES" | sort | uniq -d)
+assert_eq "" "$dup_profile_out" "apps: LSF profile names unique"
+
+for _app in $ALL_MOD_APPS; do
+    if [ -r "$ROOT/etc/apps.d/$_app.conf" ]; then
+        pass "apps: $_app config exists"
+    else
+        fail "apps: $_app config exists"
+        continue
+    fi
+    _meta=$(
+        EDA_ROOT="$ROOT" EDA_APP="$_app" sh -c '. "$EDA_ROOT/lib/config.sh"; printf "%s|%s|%s|%s|%s" "${EDA_LSF_APP:-}" "${EDA_DEFAULT_NCPU:-}" "${EDA_DEFAULT_MODULE:-}" "${EDA_JOB_TYPE:-}" "${EDA_APP_COMMANDS:-}"'
+    )
+    _lsf=${_meta%%|*}; _rest=${_meta#*|}
+    _ncpu=${_rest%%|*}; _rest=${_rest#*|}
+    _mod=${_rest%%|*}; _rest=${_rest#*|}
+    _jobtype=${_rest%%|*}; _cmds=${_rest#*|}
+    [ -n "$_lsf" ] && [ -n "$_ncpu" ] && [ -n "$_mod" ] && [ -n "$_jobtype" ] && [ -n "$_cmds" ]
+    assert_eq "0" "$?" "apps: $_app required fields populated"
+    case "$_ncpu" in ''|*[!0-9]*) _ncpu_ok=1 ;; *) _ncpu_ok=0 ;; esac
+    assert_eq "0" "$_ncpu_ok" "apps: $_app default CPU numeric"
+    if [ -f "$ROOT/modulefiles/$_mod" ]; then
+        pass "apps: $_app default module exists ($_mod)"
+    else
+        fail "apps: $_app default module exists ($_mod)"
+    fi
+    if printf '%s\n' "$ALL_PROFILES" | grep -qxF "$_lsf"; then
+        pass "apps: $_app LSF profile defined ($_lsf)"
+    else
+        fail "apps: $_app LSF profile defined ($_lsf)"
+    fi
+done
+
+ALL_CONF_COUNT=$(find "$ROOT/etc/apps.d" -name '*.conf' -type f | grep -c .)
+assert_eq "$ALL_MOD_APP_COUNT" "$ALL_CONF_COUNT" "apps: apps.d config count matches modulefile apps"
+
+# 4.2 所有软件 modulefile 的 EDA_SOFTWARE_ROOT 回退为 /shared/cad（不依赖不存在的路径）
+if command -v tclsh >/dev/null 2>&1; then
+    sw_harness="$TMP_ROOT/sw_harness_all.tcl"
+    cat > "$sw_harness" <<'EOF'
+proc module-whatis {args} {}
+proc module {args} {}
+proc prepend-path {var val} { puts "PREPEND $var=$val" }
+proc setenv {var val} { puts "SETENV $var=$val" }
+source [lindex $argv 0]
+EOF
+    for _f in $(find "$ROOT/modulefiles" -type f | sort); do
+        case "$_f" in
+            "$ROOT"/modulefiles/eda/*) continue ;;
+        esac
+        _rel=${_f#"$ROOT"/modulefiles/}
+        _out=$(EDA_SOFTWARE_ROOT=/opt/sw tclsh "$sw_harness" "$_f")
+        case "$_out" in
+            *"/opt/sw/"*) pass "modulefile: $_rel software root override" ;;
+            *) fail "modulefile: $_rel software root override" ;;
+        esac
+        case "$_out" in
+            *"/shared/cad/"*|*"/shared/cad"*) fail "modulefile: $_rel ignores EDA_ROOT" ;;
+            *) pass "modulefile: $_rel ignores EDA_ROOT" ;;
+        esac
+        _out=$(env -u EDA_ROOT -u EDA_SOFTWARE_ROOT tclsh "$sw_harness" "$_f")
+        case "$_out" in
+            *"/shared/cad/"*) pass "modulefile: $_rel software root fallback" ;;
+            *) fail "modulefile: $_rel software root fallback" ;;
+        esac
+        case "$_out" in
+            *"/shared/eda/software"*) fail "modulefile: $_rel no nonexistent software fallback" ;;
+            *) pass "modulefile: $_rel no nonexistent software fallback" ;;
+        esac
+    done
+else
+    echo "SKIP: tclsh not found (all modulefile fallback checks)"
+fi
+
+# 4.3 全量 app 命令：eda-run / eda-interactive / eda-resources / eda-info / eda-apps
+ALL_BIN="$TMP_ROOT/allapps-bin"
+ALL_CMD_BIN="$TMP_ROOT/allapps-cmd-bin"
+ALL_AUTO_BIN="$TMP_ROOT/allapps-autobin"
+ALL_MODHOME="$TMP_ROOT/allapps-modhome"
+mkdir -p "$ALL_BIN" "$ALL_CMD_BIN" "$ALL_AUTO_BIN" "$ALL_MODHOME/init"
+cat > "$ALL_BIN/bsub" <<'EOF'
+#!/bin/sh
+echo "FAKE_BSUB: $*"
+echo "Job <5555> is submitted to queue <normal>."
+EOF
+cat > "$ALL_BIN/bapp" <<'EOF'
+#!/bin/sh
+if [ "$1" = "-l" ]; then
+    echo "Application Name: $2"
+    echo "RES_REQ: rusage[mem=2000]"
+    exit 0
+fi
+echo "No application profiles found."
+exit 0
+EOF
+chmod +x "$ALL_BIN/bsub" "$ALL_BIN/bapp"
+
+# 为每个 apps.d 声明的命令创建假可执行文件
+for _conf in "$ROOT"/etc/apps.d/*.conf; do
+    _cmds=$( . "$_conf" >/dev/null 2>&1; printf '%s' "${EDA_APP_COMMANDS:-}" )
+    for _c in $_cmds; do
+        printf '#!/bin/sh\nexit 0\n' > "$ALL_CMD_BIN/$_c"
+        chmod +x "$ALL_CMD_BIN/$_c"
+    done
+done
+
+# 动态生成假 module init：按 apps.d 的默认 module 注入对应命令与 EDA_APP
+{
+    echo 'module() {'
+    echo '    case "$1" in'
+    echo '        load)'
+    echo '            case "$2" in'
+    for _conf in "$ROOT"/etc/apps.d/*.conf; do
+        (
+            . "$_conf" >/dev/null 2>&1
+            printf '                %s)\n' "${EDA_DEFAULT_MODULE:-}"
+            for _c in ${EDA_APP_COMMANDS:-}; do
+                printf '                    printf "#!/bin/sh\\nexit 0\\n" > "%s/%s"; chmod +x "%s/%s"\n' "$ALL_AUTO_BIN" "$_c" "$ALL_AUTO_BIN" "$_c"
+            done
+            printf '                    PATH="%s:$PATH"; export PATH\n' "$ALL_AUTO_BIN"
+            printf '                    EDA_APP=%s; export EDA_APP\n' "$(basename "$_conf" .conf)"
+            printf '                    ;;\n'
+        )
+    done
+    echo '                *) echo "module: $2 not found" >&2; return 1 ;;'
+    echo '            esac'
+    echo '            ;;'
+    echo '        avail) echo "FAKE_AVAIL: $*" ;;'
+    echo '    esac'
+    echo '}'
+} > "$ALL_MODHOME/init/sh"
+
+ALL_APPS_OUT=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-apps" 2>&1)
+assert_eq "0" "$?" "allapps: eda-apps exit"
+assert_contains "FAKE_AVAIL: avail cadence synopsys mentor atec" "$ALL_APPS_OUT" "allapps: eda-apps module avail vendors"
+
+for _conf in "$ROOT"/etc/apps.d/*.conf; do
+    _app=$(basename "$_conf" .conf)
+    _meta=$(
+        . "$_conf" >/dev/null 2>&1
+        printf '%s|%s|%s|%s|%s' "$_app" "${EDA_LSF_APP:-}" "${EDA_DEFAULT_MODULE:-}" "${EDA_JOB_TYPE:-}" "${EDA_APP_COMMANDS:-}"
+    )
+    _app=${_meta%%|*}; _rest=${_meta#*|}
+    _lsf=${_rest%%|*}; _rest=${_rest#*|}
+    _mod=${_rest%%|*}; _rest=${_rest#*|}
+    _jobtype=${_rest%%|*}; _cmds=${_rest#*|}
+
+    assert_contains "$_app" "$ALL_APPS_OUT" "allapps: eda-apps lists $_app"
+    assert_contains "$_mod" "$ALL_APPS_OUT" "allapps: eda-apps lists $_mod"
+
+    _res_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_APP="$_app" "$ROOT/bin/eda-resources" 2>&1)
+    assert_eq "0" "$?" "allapps: eda-resources rc ($_app)"
+    assert_contains "LSF Profile     : $_lsf" "$_res_out" "allapps: eda-resources profile ($_app)"
+    assert_contains "Default Module  : $_mod" "$_res_out" "allapps: eda-resources module ($_app)"
+    assert_contains "Default CPU     : 2" "$_res_out" "allapps: eda-resources cpu ($_app)"
+    assert_contains "Job Type        : $_jobtype" "$_res_out" "allapps: eda-resources job type ($_app)"
+    assert_contains "live from bapp" "$_res_out" "allapps: eda-resources live profile ($_app)"
+
+    _info_out=$(env -i PATH="/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_APP="$_app" "$ROOT/bin/eda-info" 2>&1)
+    assert_eq "0" "$?" "allapps: eda-info rc ($_app)"
+    assert_contains "EDA_APP        : $_app" "$_info_out" "allapps: eda-info app ($_app)"
+    assert_contains "DEFAULT_MODULE : $_mod" "$_info_out" "allapps: eda-info module ($_app)"
+    assert_contains "LSF_APP        : $_lsf" "$_info_out" "allapps: eda-info profile ($_app)"
+
+    for _c in $_cmds; do
+        assert_contains "$_c" "$ALL_APPS_OUT" "allapps: eda-apps lists command $_c"
+        if [ "$_jobtype" = "gui" ]; then
+            _out=$(env -i PATH="$ALL_BIN:$ALL_CMD_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/all-logs" "$ROOT/bin/eda-run" --dry-run "$_c" arg 2>&1)
+            assert_eq "1" "$?" "allapps: eda-run gui block ($_c)"
+            assert_contains "is a GUI application" "$_out" "allapps: eda-run gui message ($_c)"
+            _out=$(env -i PATH="$ALL_BIN:$ALL_CMD_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_JOB_TYPE=batch EDA_LOG_DIR="$TMP_ROOT/all-logs" "$ROOT/bin/eda-run" --dry-run "$_c" arg 2>&1)
+            assert_eq "0" "$?" "allapps: eda-run gui override rc ($_c)"
+            assert_contains "-app '$_lsf'" "$_out" "allapps: eda-run gui override profile ($_c)"
+
+            _int_out=$(env -i PATH="$ALL_BIN:$ALL_CMD_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- "$_c" arg 2>&1)
+            assert_eq "1" "$?" "allapps: eda-interactive gui block ($_c)"
+            assert_contains "is a GUI application" "$_int_out" "allapps: eda-interactive gui message ($_c)"
+            _int_out=$(env -i PATH="$ALL_BIN:$ALL_CMD_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_JOB_TYPE=batch "$ROOT/bin/eda-interactive" -- "$_c" arg 2>&1)
+            assert_eq "0" "$?" "allapps: eda-interactive gui override rc ($_c)"
+            assert_contains "-app $_lsf" "$_int_out" "allapps: eda-interactive gui override profile ($_c)"
+        else
+            _out=$(env -i PATH="$ALL_BIN:$ALL_CMD_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/all-logs" "$ROOT/bin/eda-run" --dry-run "$_c" arg 2>&1)
+            assert_eq "0" "$?" "allapps: eda-run dry-run rc ($_c)"
+            assert_contains "-app '$_lsf'" "$_out" "allapps: eda-run profile ($_c)"
+            assert_contains "-n '2'" "$_out" "allapps: eda-run cpu ($_c)"
+
+            _int_out=$(env -i PATH="$ALL_BIN:$ALL_CMD_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- "$_c" arg 2>&1)
+            assert_eq "0" "$?" "allapps: eda-interactive command rc ($_c)"
+            assert_contains "-app $_lsf" "$_int_out" "allapps: eda-interactive profile ($_c)"
+            assert_contains "-n 2" "$_int_out" "allapps: eda-interactive cpu ($_c)"
+        fi
+
+        # 命令不在 PATH 时自动加载默认 module
+        _auto_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/all-logs" EDA_JOB_TYPE=batch "$ROOT/bin/eda-run" --dry-run "$_c" arg 2>&1)
+        assert_eq "0" "$?" "allapps: eda-run auto-load rc ($_c)"
+        assert_contains "$_mod (auto-loaded)" "$_auto_out" "allapps: eda-run auto-load module ($_c)"
+        assert_contains "-app '$_lsf'" "$_auto_out" "allapps: eda-run auto-load profile ($_c)"
+
+        _auto_int=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" EDA_JOB_TYPE=batch "$ROOT/bin/eda-interactive" -- "$_c" arg 2>&1)
+        assert_eq "0" "$?" "allapps: eda-interactive auto-load rc ($_c)"
+        assert_contains "$_mod (auto-loaded)" "$_auto_int" "allapps: eda-interactive auto-load module ($_c)"
+        assert_contains "-app $_lsf" "$_auto_int" "allapps: eda-interactive auto-load profile ($_c)"
+    done
+done
+
+# 4.4 eda-gui：仅允许 GUI 应用、本地启动、自动加载 module、DISPLAY 探测与参数透传
+GUI_BIN="$TMP_ROOT/gui-bin"
+GUI_ARGV="$TMP_ROOT/gui-argv"
+mkdir -p "$GUI_BIN"
+GUI_APP_COUNT=0
+for _conf in "$ROOT"/etc/apps.d/*.conf; do
+    _jt=$( . "$_conf" >/dev/null 2>&1; printf '%s' "${EDA_JOB_TYPE:-}" )
+    [ "$_jt" = "gui" ] || continue
+    GUI_APP_COUNT=$((GUI_APP_COUNT + 1))
+    _cmds=$( . "$_conf" >/dev/null 2>&1; printf '%s' "${EDA_APP_COMMANDS:-}" )
+    for _c in $_cmds; do
+        cat > "$GUI_BIN/$_c" <<'EOF'
+#!/bin/sh
+{
+    printf 'ARGC=%s\n' "$#"
+    for _a in "$@"; do
+        printf 'ARG=[%s]\n' "$_a"
+    done
+    printf 'DISPLAY=%s\n' "${DISPLAY:-}"
+    printf 'EDA_APP=%s\n' "${EDA_APP:-}"
+} > "$EDA_TEST_ARGFILE"
+EOF
+        chmod +x "$GUI_BIN/$_c"
+    done
+done
+assert_eq "4" "$GUI_APP_COUNT" "eda-gui: GUI app count"
+
+for _conf in "$ROOT"/etc/apps.d/*.conf; do
+    _jt=$( . "$_conf" >/dev/null 2>&1; printf '%s' "${EDA_JOB_TYPE:-}" )
+    [ "$_jt" = "gui" ] || continue
+    _app=$(basename "$_conf" .conf)
+    _meta=$(
+        . "$_conf" >/dev/null 2>&1
+        printf '%s|%s' "${EDA_DEFAULT_MODULE:-}" "${EDA_APP_COMMANDS:-}"
+    )
+    _mod=${_meta%%|*}; _cmds=${_meta#*|}
+    for _c in $_cmds; do
+        rm -f "$GUI_ARGV"
+        _gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-gui" "$_c" "arg with space" '$HOME' 2>&1)
+        assert_eq "0" "$?" "eda-gui: local launch rc ($_c)"
+        assert_contains "Command: $GUI_BIN/$_c" "$_gui_out" "eda-gui: command path ($_c)"
+        if grep -qx 'ARGC=2' "$GUI_ARGV" 2>/dev/null &&
+           grep -qxF 'ARG=[arg with space]' "$GUI_ARGV" &&
+           grep -qxF 'ARG=[$HOME]' "$GUI_ARGV" &&
+           grep -qxF 'DISPLAY=:99' "$GUI_ARGV" &&
+           grep -qxF "EDA_APP=$_app" "$GUI_ARGV"; then
+            pass "eda-gui: argv/display passthrough ($_c)"
+        else
+            fail "eda-gui: argv/display passthrough ($_c)"
+        fi
+
+        rm -f "$GUI_ARGV"
+        _gui_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-gui" "$_c" autoarg 2>&1)
+        assert_eq "0" "$?" "eda-gui: auto-load rc ($_c)"
+        assert_contains "$_mod (auto-loaded)" "$_gui_out" "eda-gui: auto-load module ($_c)"
+        assert_contains "Command: $ALL_AUTO_BIN/$_c" "$_gui_out" "eda-gui: auto-load command ($_c)"
+    done
+done
+
+# 批处理应用拒绝
+_gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" "$ROOT/bin/eda-gui" spectre 2>&1)
+assert_eq "1" "$?" "eda-gui: batch app rejected rc"
+assert_contains "not a GUI application" "$_gui_out" "eda-gui: batch app rejected message"
+# 未知应用拒绝
+_gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" "$ROOT/bin/eda-gui" no_such_gui 2>&1)
+assert_eq "1" "$?" "eda-gui: unknown app rejected rc"
+assert_contains "Unsupported GUI application" "$_gui_out" "eda-gui: unknown app rejected message"
+# 帮助与参数错误
+_gui_out=$(EDA_ROOT="$ROOT" "$ROOT/bin/eda-gui" --help 2>&1)
+assert_eq "0" "$?" "eda-gui: help rc"
+assert_contains "Usage:" "$_gui_out" "eda-gui: help usage"
+_gui_out=$(EDA_ROOT="$ROOT" "$ROOT/bin/eda-gui" 2>&1)
+assert_eq "2" "$?" "eda-gui: no args rc"
+_gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" "$ROOT/bin/eda-gui" --module '../x' virtuoso 2>&1)
+assert_eq "2" "$?" "eda-gui: invalid module rc"
+assert_contains "Invalid module name" "$_gui_out" "eda-gui: invalid module message"
+
+# 未设置 DISPLAY 且无 ETX 会话 → 报错
+GUI_NOPS="$TMP_ROOT/gui-nops"
+mkdir -p "$GUI_NOPS"
+printf '#!/bin/sh\nexit 0\n' > "$GUI_NOPS/ps"
+chmod +x "$GUI_NOPS/ps"
+_gui_out=$(env -i PATH="$GUI_BIN:$GUI_NOPS:/usr/bin:/bin" EDA_ROOT="$ROOT" "$ROOT/bin/eda-gui" virtuoso 2>&1)
+assert_eq "1" "$?" "eda-gui: missing display rc"
+assert_contains "DISPLAY is not set" "$_gui_out" "eda-gui: missing display message"
+
+# 未设置 DISPLAY 但检测到 ETX 会话 → 自动导出 DISPLAY
+GUI_ETXPS="$TMP_ROOT/gui-etxps"
+mkdir -p "$GUI_ETXPS"
+printf '#!/bin/sh\necho "/opt/etxcn/runtime/packages/etxproxy a:7"\n' > "$GUI_ETXPS/ps"
+chmod +x "$GUI_ETXPS/ps"
+rm -f "$GUI_ARGV"
+_gui_out=$(env -i PATH="$GUI_BIN:$GUI_ETXPS:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-gui" verdi autoarg 2>&1)
+assert_eq "0" "$?" "eda-gui: ETX display auto-detect rc"
+assert_contains "DISPLAY: :7 (auto-detected from ETX session)" "$_gui_out" "eda-gui: ETX display notice"
+assert_contains "DISPLAY=:7" "$(cat "$GUI_ARGV" 2>/dev/null)" "eda-gui: ETX display exported"
+
+# --module 显式覆盖 + 环境 EDA_JOB_TYPE=batch 不阻止 GUI
+rm -f "$GUI_ARGV"
+_gui_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_JOB_TYPE=batch EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-gui" --module synopsys/verdi/n-2017.12-sp2 verdi arg1 2>&1)
+assert_eq "0" "$?" "eda-gui: --module selected rc"
+assert_contains "synopsys/verdi/n-2017.12-sp2 (selected)" "$_gui_out" "eda-gui: --module selected message"
+assert_contains "Command: $ALL_AUTO_BIN/verdi" "$_gui_out" "eda-gui: --module command"
+
+# -- 结束选项解析
+rm -f "$GUI_ARGV"
+_gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-gui" -- virtuoso --flag 2>&1)
+assert_eq "0" "$?" "eda-gui: -- separator rc"
+assert_contains "ARG=[--flag]" "$(cat "$GUI_ARGV" 2>/dev/null)" "eda-gui: -- separator argv"
+
+# GUI 命令在 eda-run / eda-interactive 命令模式中提前拦截，不自动加载 module
+for _gc in virtuoso verdi vmanager wv; do
+    _early_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/logs" "$ROOT/bin/eda-run" --dry-run "$_gc" 2>&1)
+    assert_eq "1" "$?" "eda-run: GUI early block rc ($_gc)"
+    assert_contains "eda-gui" "$_early_out" "eda-run: GUI block hints eda-gui ($_gc)"
+    case "$_early_out" in
+        *"(auto-loaded)"*|*"(selected)"*) fail "eda-run: GUI blocked before module load ($_gc)" ;;
+        *) pass "eda-run: GUI blocked before module load ($_gc)" ;;
+    esac
+    _early_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- "$_gc" arg 2>&1)
+    assert_eq "1" "$?" "eda-interactive: GUI early block rc ($_gc)"
+    assert_contains "eda-gui" "$_early_out" "eda-interactive: GUI block hints eda-gui ($_gc)"
+    case "$_early_out" in
+        *"(auto-loaded)"*|*"(selected)"*) fail "eda-interactive: GUI blocked before module load ($_gc)" ;;
+        *) pass "eda-interactive: GUI blocked before module load ($_gc)" ;;
+    esac
+done
 
 # 5. eda-run --dry-run（假 bsub）
 FAKEBIN="$TMP_ROOT/bin"
@@ -169,7 +508,7 @@ assert_contains "SOFTWARE_ROOT" "$info_out" "eda-info: software root"
 assert_contains "MEMORY_POLICY  : see bapp -l" "$info_out" "eda-info: memory policy pointer"
 assert_contains "DEFAULT_MODULE : Not configured" "$info_out" "eda-info: default module unset"
 info_app_out=$(EDA_ROOT="$ROOT" EDA_APP=spectre PATH=/usr/bin:/bin "$ROOT/bin/eda-info")
-assert_contains "DEFAULT_MODULE : cadence/spectre/23.1" "$info_app_out" "eda-info: default module per app"
+assert_contains "DEFAULT_MODULE : cadence/spectre/20.10.073-isr1" "$info_app_out" "eda-info: default module per app"
 
 help_out=$("$ROOT/bin/eda-help")
 assert_contains "eda-resources" "$help_out" "eda-help: eda-resources"
@@ -185,7 +524,7 @@ EOF
 apps_out=$(env -i PATH="$TMP_ROOT/emptybin" EDA_ROOT="$ROOT" MODULESHOME="$TMP_ROOT/fake-modules" "$ROOT/bin/eda-apps" 2>&1)
 apps_rc=$?
 assert_eq "0" "$apps_rc" "eda-apps: init from MODULESHOME exit code"
-assert_contains "FAKE_AVAIL: avail cadence synopsys" "$apps_out" "eda-apps: init from MODULESHOME output"
+assert_contains "FAKE_AVAIL: avail cadence synopsys mentor atec" "$apps_out" "eda-apps: init from MODULESHOME output"
 
 # eda-info 同样从 MODULESHOME 重建 module 函数后执行 module list
 info_mod_out=$(env -i PATH=/usr/bin:/bin EDA_ROOT="$ROOT" MODULESHOME="$TMP_ROOT/fake-modules" "$ROOT/bin/eda-info" 2>&1)
@@ -600,10 +939,10 @@ assert_contains "Job <777>" "$fb_out" "feedback: bsub output preserved"
 assert_contains "eda-log -f 777" "$fb_out" "feedback: log hint"
 assert_contains "eda-top 777" "$fb_out" "feedback: eda-top hint"
 assert_contains "eda-cancel 777" "$fb_out" "feedback: cancel hint"
-assert_contains "|spectre|8|" "$(cat "$TMP_ROOT/fb-logs/.eda-submit.log")" "audit: fields recorded"
+assert_contains "|spectre|2|" "$(cat "$TMP_ROOT/fb-logs/.eda-submit.log")" "audit: fields recorded"
 assert_contains "777" "$(cat "$TMP_ROOT/fb-logs/.eda-submit.log")" "audit: jobid recorded"
 # 审计格式：8 个字段，应用/CPU/队列/jobid 位置固定（清洗后仍须成立）
-if awk -F'|' 'NF==8 && $4=="spectre" && $5=="8" && $6=="default" && $7=="777" { found=1 } END { exit !found }' "$TMP_ROOT/fb-logs/.eda-submit.log"; then
+if awk -F'|' 'NF==8 && $4=="spectre" && $5=="2" && $6=="default" && $7=="777" { found=1 } END { exit !found }' "$TMP_ROOT/fb-logs/.eda-submit.log"; then
     pass "audit: NF==8 and field order"
 else
     fail "audit: NF==8 and field order"
@@ -1016,7 +1355,7 @@ module() {
     case "\$1" in
         load)
             case "\$2" in
-                cadence/spectre/23.1|fake/spectre)
+                cadence/spectre/20.10.073-isr1|fake/spectre)
                     PATH="$AUTO_MODBIN:\$PATH"; export PATH
                     EDA_APP=spectre; export EDA_APP
                     ;;
@@ -1057,25 +1396,25 @@ chmod +x "$AUTO_BIN/bsub" "$AUTO_BIN/bapp"
 
 auto_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" --dry-run spectre input.scs 2>&1)
 assert_eq "0" "$?" "autoload: dry-run exit"
-assert_contains "cadence/spectre/23.1 (auto-loaded)" "$auto_out" "autoload: apps.d default module"
+assert_contains "cadence/spectre/20.10.073-isr1 (auto-loaded)" "$auto_out" "autoload: apps.d default module"
 assert_contains "$AUTO_MODBIN/spectre" "$auto_out" "autoload: resolved command path"
 auto_dry_last=$(printf '%s\n' "$auto_out" | tail -n 1)
 assert_contains "'$AUTO_MODBIN/spectre'" "$auto_dry_last" "autoload: dry-run uses resolved command path"
 
 # 命令未映射到 apps.d 时，--module 设置的 EDA_APP 应在加载 module 后生效
-custom_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" --dry-run --module cadence/spectre/23.1 custom_sim arg 2>&1)
+custom_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" --dry-run --module cadence/spectre/20.10.073-isr1 custom_sim arg 2>&1)
 assert_eq "0" "$?" "autoload: --module policy exit"
 assert_contains "LSF Application : spectre" "$custom_out" "autoload: --module apps.d profile"
-assert_contains "CPU             : 8" "$custom_out" "autoload: --module apps.d cpu"
+assert_contains "CPU             : 2" "$custom_out" "autoload: --module apps.d cpu"
 
-int_custom_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --module cadence/spectre/23.1 -- custom_sim arg 2>&1)
+int_custom_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --module cadence/spectre/20.10.073-isr1 -- custom_sim arg 2>&1)
 assert_eq "0" "$?" "autoload: interactive --module policy exit"
 assert_contains "-app spectre" "$int_custom_out" "autoload: interactive --module apps.d profile"
 
 rm -f "$AUTO_CMD"
 auto_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" spectre input.scs 2>&1)
 assert_eq "0" "$?" "autoload: submit exit"
-assert_contains "Module: cadence/spectre/23.1 (auto-loaded)" "$auto_out" "autoload: submit module line"
+assert_contains "Module: cadence/spectre/20.10.073-isr1 (auto-loaded)" "$auto_out" "autoload: submit module line"
 assert_eq "$AUTO_MODBIN/spectre" "$(cat "$AUTO_CMD" 2>/dev/null)" "autoload: bsub inherits module PATH"
 
 auto_out=$(env -i PATH="$AUTO_PRELOAD:$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" --dry-run spectre input.scs 2>&1)
@@ -1086,7 +1425,7 @@ case "$auto_out" in
     *) pass "autoload: user module not overridden" ;;
 esac
 
-auto_out=$(env -i PATH="$AUTO_PRELOAD:$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" --dry-run --module cadence/spectre/23.1 spectre input.scs 2>&1)
+auto_out=$(env -i PATH="$AUTO_PRELOAD:$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/auto-logs" "$ROOT/bin/eda-run" --dry-run --module cadence/spectre/20.10.073-isr1 spectre input.scs 2>&1)
 assert_eq "0" "$?" "autoload: --module exit"
 assert_contains "(selected)" "$auto_out" "autoload: --module selected"
 assert_contains "$AUTO_MODBIN/spectre" "$auto_out" "autoload: --module prepends PATH"
@@ -1112,15 +1451,15 @@ assert_contains "Invalid module name" "$auto_out" "autoload: invalid module mess
 rm -f "$AUTO_CMD"
 int_auto_out=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- spectre input.scs 2>&1)
 assert_eq "0" "$?" "autoload: interactive exit"
-assert_contains "Module: cadence/spectre/23.1 (auto-loaded)" "$int_auto_out" "autoload: interactive module line"
+assert_contains "Module: cadence/spectre/20.10.073-isr1 (auto-loaded)" "$int_auto_out" "autoload: interactive module line"
 assert_contains "Command: $AUTO_MODBIN/spectre" "$int_auto_out" "autoload: interactive command path"
 assert_contains "-app spectre" "$int_auto_out" "autoload: interactive app profile"
 assert_eq "$AUTO_MODBIN/spectre" "$(cat "$AUTO_CMD" 2>/dev/null)" "autoload: interactive bsub env"
 
 rm -f "$AUTO_CMD"
-int_shell_auto=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --module cadence/spectre/23.1 2>&1)
+int_shell_auto=$(env -i PATH="$AUTO_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" --module cadence/spectre/20.10.073-isr1 2>&1)
 assert_eq "0" "$?" "autoload: interactive shell --module exit"
-assert_contains "Module: cadence/spectre/23.1 (selected)" "$int_shell_auto" "autoload: interactive shell module line"
+assert_contains "Module: cadence/spectre/20.10.073-isr1 (selected)" "$int_shell_auto" "autoload: interactive shell module line"
 assert_contains "-Is" "$int_shell_auto" "autoload: interactive shell -Is"
 assert_eq "$AUTO_MODBIN/spectre" "$(cat "$AUTO_CMD" 2>/dev/null)" "autoload: interactive shell bsub env"
 
@@ -1131,11 +1470,11 @@ printf '#!/bin/sh\nexit 0\n' > "$APPS_BIN/spectre"
 chmod +x "$APPS_BIN/spectre"
 apps_out=$(env -i PATH="$APPS_BIN:/usr/bin:/bin" MODULESHOME="$AUTO_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-apps" 2>&1)
 assert_eq "0" "$?" "apps: exit"
-assert_contains "cadence/spectre/23.1" "$apps_out" "apps: spectre default module"
+assert_contains "cadence/spectre/20.10.073-isr1" "$apps_out" "apps: spectre default module"
 assert_contains "$APPS_BIN/spectre" "$apps_out" "apps: loaded command path"
-assert_contains "synopsys/vcs/2024.09" "$apps_out" "apps: vcs default module"
+assert_contains "synopsys/vcs/t-2022.06" "$apps_out" "apps: vcs default module"
 assert_contains "not in PATH (auto-load)" "$apps_out" "apps: unloaded app status"
-assert_contains "FAKE_AVAIL: avail cadence synopsys" "$apps_out" "apps: module avail still runs"
+assert_contains "FAKE_AVAIL: avail cadence synopsys mentor atec" "$apps_out" "apps: module avail still runs"
 
 # eda_run_bsub 审计 app 字段清洗：竖线/换行不得破坏 8 字段格式
 mkdir -p "$TMP_ROOT/appsan-logs"
@@ -1220,7 +1559,7 @@ assert_contains "bapp -l spectre" "$res_off" "memory: pointer when LSF unavailab
 case "$res_off" in *"16G"*) fail "memory: hint value removed" ;; *) pass "memory: hint value removed" ;; esac
 
 # LSF profile 未配置（virtuoso 无 EDA_LSF_APP）：即使 bapp 存在也只指路
-res_none=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=virtuoso "$ROOT/bin/eda-resources")
+res_none=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=unknownapp "$ROOT/bin/eda-resources")
 assert_contains "Managed by LSF profile '<none>'" "$res_none" "memory: no profile pointer"
 case "$res_none" in *"live from bapp"*) fail "memory: no profile skips live" ;; *) pass "memory: no profile skips live" ;; esac
 
@@ -1520,12 +1859,12 @@ if [ -f "$INST_PREFIX/etc/completions/eda.bash" ]; then pass "install: completio
 
 # install: module 通常是 shell 函数，MODULESHOME 已导出时不应误报
 INST_MODWARN="$TMP_ROOT/inst-modwarn"
-modwarn_out=$(PATH=/usr/bin:/bin MODULESHOME=/nonexistent "$ROOT/install.sh" --prefix "$INST_MODWARN" package 2>&1)
+modwarn_out=$(env -i PATH=/usr/bin:/bin MODULESHOME=/nonexistent "$ROOT/install.sh" --prefix "$INST_MODWARN" package 2>&1)
 case "$modwarn_out" in
     *"WARNING: module command not found"*) fail "install: MODULESHOME suppresses module warning" ;;
     *) pass "install: MODULESHOME suppresses module warning" ;;
 esac
-modwarn_out=$(PATH=/usr/bin:/bin MODULESHOME= "$ROOT/install.sh" --prefix "$INST_MODWARN" package 2>&1)
+modwarn_out=$(env -i PATH=/usr/bin:/bin MODULESHOME= "$ROOT/install.sh" --prefix "$INST_MODWARN" package 2>&1)
 case "$modwarn_out" in
     *"WARNING: module command not found"*) pass "install: missing modules warns" ;;
     *) fail "install: missing modules warns" ;;
@@ -1865,7 +2204,7 @@ assert_eq "1" "$#" "profile: no duplicate lsf.sh backup"
 
 # csh 功能验证（可用时）
 if command -v csh >/dev/null 2>&1; then
-    csh_prof=$(csh -f <<EOF
+    csh_prof=$(env -i PATH=/usr/bin:/bin csh -f <<EOF
 source "$PROF_DIR/eda.csh"
 echo "\$EDA_ROOT|\$LSF_MARKER|\$SITE_SAW_LSF|\$MODULEPATH"
 EOF
@@ -1972,11 +2311,33 @@ EOF
             fi
         ' bash "$COMP_FILE" "$@"
     }
+    comp_gui_reply() {
+        _EDA_CWORD=$1
+        shift
+        PATH="$comp_bin:$PATH" EDA_ROOT="$ROOT" _EDA_CWORD="$_EDA_CWORD" bash -c '
+            . "$1"
+            shift
+            COMP_WORDS=("$@")
+            COMP_CWORD=$_EDA_CWORD
+            _eda_gui
+            if [ "${#COMPREPLY[@]}" -gt 0 ]; then
+                printf "%s\n" "${COMPREPLY[@]}"
+            fi
+        ' bash "$COMP_FILE" "$@"
+    }
 
     comp_out=$(comp_reply 1 eda-run sp)
     assert_contains "spectre" "$comp_out" "completion: app command prefix"
     comp_out=$(comp_reply 1 eda-run sim)
     assert_contains "simv" "$comp_out" "completion: second command alias"
+    comp_out=$(comp_reply 1 eda-run virt)
+    case "$comp_out" in *virtuoso*) fail "completion: eda-run excludes gui command" ;; *) pass "completion: eda-run excludes gui command" ;; esac
+    comp_out=$(comp_gui_reply 1 eda-gui virt)
+    assert_contains "virtuoso" "$comp_out" "completion: eda-gui suggests gui command"
+    comp_out=$(comp_gui_reply 1 eda-gui spec)
+    case "$comp_out" in *spectre*) fail "completion: eda-gui excludes batch command" ;; *) pass "completion: eda-gui excludes batch command" ;; esac
+    comp_out=$(comp_gui_reply 1 eda-gui --)
+    assert_contains "--module" "$comp_out" "completion: eda-gui option prefix"
     comp_out=$(comp_reply 1 eda-run --pro)
     assert_contains "--profile" "$comp_out" "completion: option prefix"
     comp_out=$(comp_reply 2 eda-run --profile sp)
@@ -1997,6 +2358,8 @@ EOF
     # 交互 Bash 加载 profile.d 后应注册补全
     comp_load=$(EDA_ROOT="$ROOT" bash --norc -i -c '. "$1/etc/profile.d/eda.sh"; complete -p eda-run' bash "$ROOT" 2>/dev/null)
     assert_contains "_eda_run" "$comp_load" "completion: registered by profile.d"
+    comp_load=$(EDA_ROOT="$ROOT" bash --norc -i -c '. "$1/etc/profile.d/eda.sh"; complete -p eda-gui' bash "$ROOT" 2>/dev/null)
+    assert_contains "_eda_gui" "$comp_load" "completion: eda-gui registered by profile.d"
 fi
 
 # 26. install.sh add-firewall-rules / remove-firewall-rules

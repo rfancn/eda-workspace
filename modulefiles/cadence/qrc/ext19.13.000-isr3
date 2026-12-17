@@ -16,7 +16,7 @@ module load eda/license/cadence
 if { [info exists ::env(EDA_SOFTWARE_ROOT)] } {
     set eda_sw $::env(EDA_SOFTWARE_ROOT)
 } else {
-    set eda_sw /shared/eda/software
+    set eda_sw /shared/cad
 }
 
 set app_root $eda_sw/cadence/qrc/ext19.13.000-isr3

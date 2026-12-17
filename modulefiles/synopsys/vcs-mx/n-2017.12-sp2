@@ -16,7 +16,7 @@ module load eda/license/synopsys
 if { [info exists ::env(EDA_SOFTWARE_ROOT)] } {
     set eda_sw $::env(EDA_SOFTWARE_ROOT)
 } else {
-    set eda_sw /shared/eda/software
+    set eda_sw /shared/cad
 }
 
 set app_root $eda_sw/synopsys/vcs-mx/n-2017.12-sp2
@@ -31,5 +31,5 @@ setenv SYNOPSYS_SIM_SETUP $app_root/bin/synopsys_sim.setup
 # 可执行文件路径
 prepend-path PATH $app_root/bin
 
-# 应用标识（用于选择 etc/apps.d 配置）
-setenv EDA_APP vcs-mx
+# 应用标识（用于选择 etc/apps.d 配置；vcs-mx 提供 vcs/simv 命令，复用 vcs 策略）
+setenv EDA_APP vcs

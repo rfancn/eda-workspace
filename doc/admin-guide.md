@@ -218,10 +218,12 @@ module load cadence/spectre/23.1
 | Modulefile | 用途 |
 | --- | --- |
 | `eda/base` | 设置 EDA 全局环境变量和命令 PATH，不加载 LSF |
-| `cadence/spectre/23.1` | Cadence Spectre 软件环境 |
-| `cadence/virtuoso/ICADVM20.1` | Cadence Virtuoso GUI 软件环境 |
-| `synopsys/vcs/2024.09` | Synopsys VCS 软件环境 |
-| `synopsys/verdi/2024.09` | Synopsys Verdi 软件环境 |
+| `eda/license/{cadence,mentor,synopsys}` | 各厂商 license 环境变量 |
+| `cadence/*` | Spectre、Virtuoso、Innovus、QRC、Quantus、Xcelium、vManager |
+| `synopsys/*` | VCS/VCS-MX、Verdi、DC、Formality、FPGA、HSPICE、ICC/ICC2、IDQ、LC、PrimeTime、PrimePower、SiliconSmart、SpyGlass、StarRC、TXS、WV、XA |
+| `mentor/*` / `atec/*` | AFS、Calibre、Tessent / ATEC |
+
+所有应用的默认版本见 `etc/apps.d/<app>.conf` 的 `EDA_DEFAULT_MODULE`，可用 `eda-apps` 查看当前默认 module 与命令。
 
 Modulefile 只负责环境和软件路径，不设置默认策略：
 
@@ -298,14 +300,14 @@ eda-run --cpu 32 spectre input.scs
 
 ```sh
 # etc/apps.d/spectre.conf
-EDA_DEFAULT_MODULE=${EDA_DEFAULT_MODULE:-cadence/spectre/23.1}
+EDA_DEFAULT_MODULE=${EDA_DEFAULT_MODULE:-cadence/spectre/20.10.073-isr1}
 ```
 
 站点升级软件版本时同步修改这一行；用户环境变量可临时覆盖，或使用 `--module` 只影响一次提交。`eda-submit` 和 `eda-interactive` 无 `--` 的 Shell 模式不自动加载（没有命令名可推断应用）；Shell 模式仅支持 `--module` 设置启动环境。
 
 `eda-top` 的 `MEM_REQ` 是 LSF 报告的内存请求值，不是实际使用量；其每槽/整作业语义取决于 `RESOURCE_RESERVE_PER_SLOT`。
 
-Virtuoso 和 Verdi 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由 `etc/apps.d/virtuoso.conf` 和 `etc/apps.d/verdi.conf` 提供。`eda-run` 和 `eda-submit` 会在 `EDA_JOB_TYPE=gui` 时拒绝提交，避免误把 GUI 应用送进批处理队列；确需覆盖时可设置 `EDA_JOB_TYPE=batch`。不要因为加载了 Modulefile 就把所有软件启动命令自动改成 `bsub`。
+Virtuoso、Verdi、vManager、WaveView 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由对应 `etc/apps.d/<app>.conf` 提供。`eda-run` 和 `eda-submit` 会在 `EDA_JOB_TYPE=gui` 时拒绝提交，避免误把 GUI 应用送进批处理队列；确需无界面批处理时可设置 `EDA_JOB_TYPE=batch`。GUI 应用推荐用 `eda-gui <command>` 在本地 ETX/X11 桌面启动（自动加载默认 module 与探测 ETX 显示），不要通过 `bsub` 自动包装 GUI 启动命令，避免破坏 EDA 软件之间的调用关系。
 
 ### 4.2 新增软件版本或应用
 
@@ -362,7 +364,7 @@ Virtuoso 和 Verdi 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由 `etc/apps.d/virtuo
 
 ## 5. LSF Application Profile 部署
 
-项目已将本文档约定的 6 个 profile 内置在 `etc/lsf/lsb.applications.eda`，由项目维护、随包更新。推荐由 LSF 管理员通过 `lsb.applications` 的 `#INCLUDE` 接入集群，而不是让 Wrapper 维护所有参数。
+项目已将全部应用及通用 profile 内置在 `etc/lsf/lsb.applications.eda`，由项目维护、随包更新。推荐由 LSF 管理员通过 `lsb.applications` 的 `#INCLUDE` 接入集群，而不是让 Wrapper 维护所有参数。
 
 ### 5.1 接入集群 lsb.applications
 
@@ -397,55 +399,33 @@ sudo ./install.sh --prefix /shared/eda lsf-apps
 部署前检查清单：
 
 - 集群 `lsb.applications` 是否已有同名 `Begin Application`，尤其 `generic`（很多站点已在本地定义）。
-- 队列 `normal`、`highmem`、`interactive` 是否已存在；内置 profile 会引用这些队列名。
+- LSF 10.1 的 Application 段不支持 `QUEUE` 关键字，内置 profile 仅设置 `RES_REQ`，队列由提交命令 `-q` 或站点队列策略控制。
 - 接入后执行 `badmin reconfig`，再用 `bapp -l` 与 `bapp -l <profile>` 验证 profile 已生效。
 
 ### 5.2 内置 profile 内容
 
-`etc/lsf/lsb.applications.eda` 的内容如下（`mem=2000` 等数值仅为示例）：
+`etc/lsf/lsb.applications.eda` 为全部 29 个应用各提供一个同名 profile（`NAME` 即 `EDA_LSF_APP`，默认 `RES_REQ = rusage[mem=2000]`），并保留 `spectre_highmem`（8000）、`vcs_parallel`（4000）与 `generic`。示例：
 
 ```text
 Begin Application
 NAME = spectre
 DESCRIPTION = Cadence Spectre Simulation
-QUEUE = normal
 RES_REQ = rusage[mem=2000]
 End Application
 
 Begin Application
 NAME = spectre_highmem
 DESCRIPTION = Cadence Spectre High Memory
-QUEUE = highmem
 RES_REQ = rusage[mem=8000]
-End Application
-
-Begin Application
-NAME = vcs
-DESCRIPTION = Synopsys VCS Simulation
-QUEUE = normal
-RES_REQ = rusage[mem=2000]
-End Application
-
-Begin Application
-NAME = vcs_parallel
-DESCRIPTION = Synopsys VCS Parallel Simulation
-QUEUE = normal
-RES_REQ = rusage[mem=4000]
-End Application
-
-Begin Application
-NAME = verdi
-DESCRIPTION = Synopsys Verdi
-QUEUE = interactive
-RES_REQ = rusage[mem=2000]
 End Application
 
 Begin Application
 NAME = generic
 DESCRIPTION = Generic EDA Batch Job
-QUEUE = normal
 End Application
 ```
+
+完整 profile 列表可用 `bapp -l` 查看；LSF 10.1 不支持 `QUEUE` 关键字，因此文件中不包含 `QUEUE` 行。
 
 ### 5.3 生效与验证
 

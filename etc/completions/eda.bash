@@ -1,11 +1,21 @@
 # eda-workspace Bash 交互补全
 # 由 etc/profile.d/eda.sh 在交互 Bash 中加载；未加载时可手动 source 本文件。
 
-# 输出 apps.d 中声明的可提交命令（EDA_APP_COMMANDS）
+# 输出 apps.d 中声明的命令（EDA_APP_COMMANDS）
+# 可选第二个参数按 EDA_JOB_TYPE 过滤：batch（eda-run）或 gui（eda-gui）
 _eda_comp_app_commands() {
-    local conf line
-    for conf in "$1"/etc/apps.d/*.conf; do
+    local root=$1 want=${2:-} conf line jt
+    for conf in "$root"/etc/apps.d/*.conf; do
         [ -r "$conf" ] || continue
+        if [ -n "$want" ]; then
+            jt=$(
+                unset EDA_JOB_TYPE
+                # shellcheck disable=SC1090
+                . "$conf" >/dev/null 2>&1
+                printf '%s' "${EDA_JOB_TYPE:-batch}"
+            )
+            [ "$jt" = "$want" ] || continue
+        fi
         while IFS= read -r line; do
             # 去掉 EDA_APP_COMMANDS= 与成对引号，按空白拆分为多个命令名
             line=${line#*=}
@@ -76,7 +86,7 @@ _eda_run() {
 
         # 命令候选：apps.d 声明的命令优先；有前缀时合并 PATH 命令兜底
         local words
-        words=$(_eda_comp_app_commands "${EDA_ROOT:-/shared/eda}")
+        words=$(_eda_comp_app_commands "${EDA_ROOT:-/shared/eda}" batch)
         if [ -n "$cur" ]; then
             words="$words
 $(compgen -c -- "$cur")"
@@ -96,3 +106,51 @@ $(compgen -c -- "$cur")"
 }
 
 complete -o default -F _eda_run eda-run
+
+_eda_gui() {
+    local cur prev
+    cur=${COMP_WORDS[COMP_CWORD]}
+    prev=
+    if [ "$COMP_CWORD" -gt 0 ]; then
+        prev=${COMP_WORDS[COMP_CWORD-1]}
+    fi
+
+    case "$prev" in
+        --module)
+            return 0 ;;
+    esac
+
+    local i=1 seen_cmd=0
+    while [ "$i" -lt "$COMP_CWORD" ]; do
+        case "${COMP_WORDS[i]}" in
+            --module)
+                i=$((i + 1)) ;;
+            -*) ;;
+            *)
+                seen_cmd=1 ;;
+        esac
+        i=$((i + 1))
+    done
+
+    if [ "$seen_cmd" -eq 0 ]; then
+        case "$cur" in
+            -*)
+                COMPREPLY=( $(compgen -W "--module --help" -- "$cur") )
+                return 0 ;;
+        esac
+
+        local words
+        words=$(_eda_comp_app_commands "${EDA_ROOT:-/shared/eda}" gui)
+        case "$cur" in
+            */*)
+                COMPREPLY=( $(compgen -f -- "$cur") ) ;;
+            *)
+                COMPREPLY=( $(compgen -W "$words" -- "$cur") ) ;;
+        esac
+        return 0
+    fi
+
+    return 0
+}
+
+complete -o default -F _eda_gui eda-gui
