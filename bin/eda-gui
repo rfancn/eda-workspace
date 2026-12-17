@@ -1,0 +1,162 @@
+#!/bin/sh
+
+# 在本地图形桌面（ETX / X11）中启动 GUI EDA 应用
+# 不通过 LSF 提交；解析应用策略、自动加载 Modulefile 并检查显示环境。
+
+EDA_ROOT=${EDA_ROOT:-/shared/eda}
+if [ ! -r "$EDA_ROOT/lib/common.sh" ]; then
+    echo "ERROR: Incomplete installation: $EDA_ROOT/lib/common.sh not found" >&2
+    exit 1
+fi
+. "$EDA_ROOT/lib/common.sh"
+
+MODULE_OVERRIDE=""
+
+usage() {
+    cat <<EOF
+Usage:
+  eda-gui [options] command [arguments...]
+
+Run a GUI EDA application locally (in an ETX / X11 desktop), not as an LSF job.
+
+Options:
+  --module MODULE    Load this module before starting (default: app default module)
+  --help, -h         Show help
+
+Examples:
+  eda-gui virtuoso
+  eda-gui verdi &
+  eda-gui vmanager -gui
+  eda-gui --module synopsys/verdi/n-2017.12-sp2 verdi
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --module)
+            [ $# -ge 2 ] || { usage >&2; exit 2; }
+            [ -n "$2" ] || { eda_error "Option $1 requires a non-empty value"; exit 2; }
+            MODULE_OVERRIDE=$2; shift 2 ;;
+        --help|-h)
+            usage; exit 0 ;;
+        --)
+            shift; break ;;
+        -*)
+            eda_error "Unknown option: $1"; usage >&2; exit 2 ;;
+        *)
+            break ;;
+    esac
+done
+
+if [ $# -eq 0 ] || [ -z "$1" ]; then
+    usage >&2
+    exit 2
+fi
+
+if [ -n "$MODULE_OVERRIDE" ]; then
+    eda_validate_module "$MODULE_OVERRIDE"
+fi
+
+CMD_NAME=$1
+if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
+    eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
+fi
+
+EDA_RESOLVED_APP=$(eda_resolve_app "$(basename "$CMD_NAME")")
+if [ -z "$EDA_RESOLVED_APP" ]; then
+    eda_error "Unsupported GUI application: $(basename "$CMD_NAME")"
+    echo "eda-gui only launches applications configured with EDA_JOB_TYPE=gui in $EDA_ROOT/etc/apps.d (e.g. virtuoso, verdi, vmanager, wv)." >&2
+    exit 1
+fi
+
+# 读取应用配置校验 GUI 类型；忽略用户环境 EDA_JOB_TYPE 覆盖
+APP_JOB_TYPE=$(eda_app_job_type "$EDA_RESOLVED_APP")
+if [ "$APP_JOB_TYPE" != "gui" ]; then
+    eda_error "$EDA_RESOLVED_APP is not a GUI application (EDA_JOB_TYPE=${APP_JOB_TYPE:-unset})."
+    echo "Use eda-run / eda-interactive for batch or interactive compute jobs." >&2
+    exit 1
+fi
+
+# 命令缺失时自动加载应用默认 module；--module 显式指定时总是加载
+EDA_DEFAULT_MODULE_PROBE=""
+if [ -z "$MODULE_OVERRIDE" ] && ! command -v "$CMD_NAME" >/dev/null 2>&1; then
+    EDA_DEFAULT_MODULE_PROBE=$(
+        EDA_ROOT=$EDA_ROOT
+        EDA_APP=$EDA_RESOLVED_APP
+        export EDA_ROOT EDA_APP
+        . "$EDA_ROOT/lib/config.sh"
+        printf '%s' "${EDA_DEFAULT_MODULE:-}"
+    )
+fi
+
+MODULE_SELECTED=""
+MODULE_AUTO=0
+if [ -n "$MODULE_OVERRIDE" ]; then
+    MODULE_SELECTED=$MODULE_OVERRIDE
+elif [ -n "$EDA_DEFAULT_MODULE_PROBE" ]; then
+    eda_validate_module "$EDA_DEFAULT_MODULE_PROBE"
+    MODULE_SELECTED=$EDA_DEFAULT_MODULE_PROBE
+    MODULE_AUTO=1
+fi
+
+if [ -n "$MODULE_SELECTED" ]; then
+    if ! eda_load_module "$MODULE_SELECTED"; then
+        eda_die "Failed to load module '$MODULE_SELECTED' (app: $EDA_RESOLVED_APP)."
+    fi
+    if [ -n "${EDA_APP:-}" ] && [ "$EDA_APP" != "$EDA_RESOLVED_APP" ]; then
+        eda_die "Module '$MODULE_SELECTED' set EDA_APP=$EDA_APP, expected $EDA_RESOLVED_APP."
+    fi
+fi
+EDA_APP=$EDA_RESOLVED_APP
+export EDA_APP
+
+if ! command -v "$CMD_NAME" >/dev/null 2>&1; then
+    eda_error "Command not found in PATH: $CMD_NAME"
+    if [ -n "$MODULE_SELECTED" ]; then
+        echo "Module '$MODULE_SELECTED' did not make '$CMD_NAME' available." >&2
+        echo "Check EDA_DEFAULT_MODULE in $EDA_ROOT/etc/apps.d/$EDA_RESOLVED_APP.conf or the --module value." >&2
+    else
+        echo "Load the software module first, e.g.: module load <vendor>/<app>/<version>" >&2
+    fi
+    exit 1
+fi
+COMMAND_PATH=$(command -v "$CMD_NAME")
+
+# 显示环境：优先已有 DISPLAY；未设置时自动探测当前用户的 ETX 会话显示
+AUTO_DISPLAY=0
+if [ -z "${DISPLAY:-}" ]; then
+    _eda_etx_disp=""
+    if command -v ps >/dev/null 2>&1; then
+        _eda_etx_disp=$(ps -u "${USER:-$(id -un 2>/dev/null)}" -o args= 2>/dev/null | awk '
+            {
+                for (i = 1; i <= NF; i++) {
+                    if ($i ~ /^a:[0-9]+$/) { print ":" substr($i, 3); exit }
+                }
+            }')
+    fi
+    if [ -n "$_eda_etx_disp" ]; then
+        DISPLAY=$_eda_etx_disp
+        export DISPLAY
+        AUTO_DISPLAY=1
+    else
+        eda_error "DISPLAY is not set and no local ETX session display was detected."
+        echo "Run inside an ETX desktop terminal, or use SSH X11 forwarding and set DISPLAY." >&2
+        exit 1
+    fi
+fi
+unset _eda_etx_disp
+
+if [ -n "$MODULE_SELECTED" ]; then
+    if [ "$MODULE_AUTO" -eq 1 ]; then
+        echo "Module: $MODULE_SELECTED (auto-loaded)" >&2
+    else
+        echo "Module: $MODULE_SELECTED (selected)" >&2
+    fi
+fi
+echo "Command: $COMMAND_PATH" >&2
+if [ "$AUTO_DISPLAY" -eq 1 ]; then
+    echo "DISPLAY: $DISPLAY (auto-detected from ETX session)" >&2
+fi
+
+shift
+exec "$COMMAND_PATH" "$@"
