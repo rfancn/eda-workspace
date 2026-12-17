@@ -136,6 +136,7 @@ eda-run --memory 8 spectre input.scs
 - Virtuoso、Verdi 等 GUI 应用（`EDA_JOB_TYPE=gui`）不能通过 `eda-run` / `eda-submit` 提交；请使用 ETX 会话。确需批处理时，可显式设置 `EDA_JOB_TYPE=batch` 覆盖。
 - 内存请求默认由 Application Profile 的 `RES_REQ` 管理；`--memory N` 会按 G 为单位（只填数字，1G = 1000MB）换算后追加 `-R "rusage[mem=...]"` 覆盖该默认值（例：`--memory 8` → `rusage[mem=8000]`）。`--module` 用于加载软件 module，与内存无关。
 - 交互式 Bash 登录后自动启用 Tab 补全：命令位置补齐 `etc/apps.d` 声明的命令（如 `spectre`、`simv`）及 PATH 命令，选项名与 `--profile` / `--queue` 取值分别从 `bapp -l` / `bqueues` 补齐。非登录 shell 可手动 `. "$EDA_ROOT/etc/completions/eda.bash"`。
+- C Shell 用户需使用 tcsh（原生 bsd-csh 不支持可编程补全）：交互式 tcsh 登录后自动加载 `etc/completions/eda.tcsh`，补全行为与 Bash 一致；非登录 shell 可手动 `source "$EDA_ROOT/etc/completions/eda.tcsh"`。
 
 ## 4. 交互式计算
 
@@ -195,7 +196,7 @@ eda-gui --module synopsys/verdi/n-2017.12-sp2 verdi
 - `DISPLAY` 已设置时直接使用；未设置时自动探测当前用户正在运行的 ETX 会话显示（如 `:2`）并导出 `DISPLAY`；两者都没有时报错并提示在 ETX 桌面终端中运行或使用 SSH X11 转发。
 - 直接 `exec` 目标命令，参数原样透传；需要终端立即返回时在命令后加 `&`。
 - 输出 `Module:` / `Command:` / 自动探测的 `DISPLAY:` 到 stderr，不污染应用标准输出。
-- Bash 补全按 `EDA_JOB_TYPE` 过滤：`eda-run` 只补全批处理命令，`eda-gui` 只补全 GUI 命令。
+- Bash 与 tcsh 补全按 `EDA_JOB_TYPE` 过滤：`eda-run` 只补全批处理命令，`eda-gui` 只补全 GUI 命令。
 
 `eda-interactive` 同样支持 `--memory N`（单位 G，只填数字，如 `--memory 8` 表示 8G）覆盖 Application Profile 的默认内存请求。`--module` 用于加载软件 module，与内存无关。
 

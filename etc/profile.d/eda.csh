@@ -43,3 +43,10 @@ if ( ":${PATH}:" !~ *":$EDA_ROOT/bin:"* ) then
         setenv PATH "$EDA_ROOT/bin:$PATH"
     endif
 endif
+
+# 交互 tcsh 的 Tab 补全（原生 bsd-csh 不支持 complete，自动跳过）
+if ( $?tcsh && $?prompt ) then
+    if ( -r "$EDA_ROOT/etc/completions/eda.tcsh" ) then
+        source "$EDA_ROOT/etc/completions/eda.tcsh"
+    endif
+endif

@@ -1856,6 +1856,7 @@ fi
 if [ -d "$INST_PREFIX/site/modulefiles" ]; then pass "install: site skeleton created"; else fail "install: site skeleton created"; fi
 if [ -f "$INST_PREFIX/etc/lsf/lsb.applications.eda" ]; then pass "install: lsf profiles shipped"; else fail "install: lsf profiles shipped"; fi
 if [ -f "$INST_PREFIX/etc/completions/eda.bash" ]; then pass "install: completions shipped"; else fail "install: completions shipped"; fi
+if [ -f "$INST_PREFIX/etc/completions/eda.tcsh" ] && [ -f "$INST_PREFIX/etc/completions/eda-complete.bash" ]; then pass "install: tcsh completions shipped"; else fail "install: tcsh completions shipped"; fi
 
 # install: module 通常是 shell 函数，MODULESHOME 已导出时不应误报
 INST_MODWARN="$TMP_ROOT/inst-modwarn"
@@ -2360,6 +2361,50 @@ EOF
     assert_contains "_eda_run" "$comp_load" "completion: registered by profile.d"
     comp_load=$(EDA_ROOT="$ROOT" bash --norc -i -c '. "$1/etc/profile.d/eda.sh"; complete -p eda-gui' bash "$ROOT" 2>/dev/null)
     assert_contains "_eda_gui" "$comp_load" "completion: eda-gui registered by profile.d"
+
+    # 25.1 tcsh 补全：通过 eda-complete.bash 复用 eda.bash 的候选逻辑
+    COMP_HELPER="$ROOT/etc/completions/eda-complete.bash"
+    COMP_TCSH="$ROOT/etc/completions/eda.tcsh"
+    if bash -n "$COMP_HELPER" 2>/dev/null; then
+        pass "completion-tcsh: helper syntax"
+    else
+        fail "completion-tcsh: helper syntax"
+    fi
+    mkdir -p "$TMP_ROOT/comp-tcsh-work"
+    : > "$TMP_ROOT/comp-tcsh-work/input.scs"
+    comp_tcsh_reply() {
+        _line=$1
+        _mode=${2:-run}
+        ( cd "$TMP_ROOT/comp-tcsh-work" &&
+          PATH="$comp_bin:$PATH" EDA_ROOT="$ROOT" COMMAND_LINE="$_line" bash "$COMP_HELPER" "$_mode" )
+    }
+    comp_out=$(comp_tcsh_reply "eda-run spec")
+    assert_contains "spectre" "$comp_out" "completion-tcsh: app command prefix"
+    comp_out=$(comp_tcsh_reply "eda-run --cpu 16 spec")
+    assert_contains "spectre" "$comp_out" "completion-tcsh: command after option value"
+    comp_out=$(comp_tcsh_reply "eda-run --job-name 'my job' spec")
+    assert_contains "spectre" "$comp_out" "completion-tcsh: quoted option value skipped"
+    comp_out=$(comp_tcsh_reply "eda-run --pro")
+    assert_contains "--profile" "$comp_out" "completion-tcsh: option prefix"
+    comp_out=$(comp_tcsh_reply "eda-run --profile sp")
+    assert_contains "spectre_highmem" "$comp_out" "completion-tcsh: profile values"
+    comp_out=$(comp_tcsh_reply "eda-run --queue no")
+    assert_contains "normal" "$comp_out" "completion-tcsh: queue values"
+    comp_out=$(comp_tcsh_reply "eda-run spectre in")
+    assert_contains "input.scs" "$comp_out" "completion-tcsh: file fallback after command"
+    comp_out=$(comp_tcsh_reply "eda-gui virt" gui)
+    assert_contains "virtuoso" "$comp_out" "completion-tcsh: eda-gui command"
+    comp_out=$(comp_tcsh_reply "eda-gui spec" gui)
+    case "$comp_out" in *spectre*) fail "completion-tcsh: eda-gui excludes batch command" ;; *) pass "completion-tcsh: eda-gui excludes batch command" ;; esac
+
+    if command -v tcsh >/dev/null 2>&1; then
+        comp_load=$(tcsh -f -c "setenv EDA_ROOT '$ROOT'; source '$COMP_TCSH'; complete eda-run" 2>/dev/null)
+        assert_contains "_eda_comp_helper" "$comp_load" "completion-tcsh: eda.tcsh rules"
+        comp_load=$(tcsh -f -c "set prompt = '> '; setenv EDA_ROOT '$ROOT'; source '$ROOT/etc/profile.d/eda.csh'; complete eda-run" 2>/dev/null)
+        assert_contains "_eda_comp_helper" "$comp_load" "completion-tcsh: registered by profile.d"
+    else
+        echo "SKIP: tcsh not found"
+    fi
 fi
 
 # 26. install.sh add-firewall-rules / remove-firewall-rules

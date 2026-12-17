@@ -11,6 +11,7 @@
 - 测试覆盖全部应用与 `EDA_APP_COMMANDS`：逐个验证 `eda-apps` / `eda-info` / `eda-resources` / `eda-run` / `eda-interactive`（含 GUI 拦截、自动加载 module、--module 覆盖）及 modulefile 软件根目录回退
 - `install.sh add-firewall-rules` / `remove-firewall-rules`：按当前节点角色（master / client / compute，交互式选择）配置或移除 firewalld rich rules；优先从 `lsf.conf` 与 `lsf.cluster.*` 解析节点和端口信息，缺失时交互式提示输入；支持 `--dry-run`，幂等增删并按需放行 LIM/RES/sbatchd/查询端口、RES 动态端口及 NIOS 端口
 - Bash Tab 补全（`etc/completions/eda.bash`）：`eda-run` 第一个位置参数补齐 `etc/apps.d` 声明的命令（如 `spectre`、`simv`）与 PATH 命令，选项名及 `--profile`、`--queue`（分别来自 `bapp -l`、`bqueues`）取值补全；`install.sh` 随包部署，交互 Bash 登录后自动加载
+- C Shell（tcsh）Tab 补全（`etc/completions/eda.tcsh` + `eda-complete.bash`）：复用 Bash 补全逻辑，支持 `eda-run` / `eda-gui` 命令位、选项名、`--profile` / `--queue` 取值与命令后文件名回退；交互 tcsh 登录后自动加载，原生 bsd-csh 不支持 `complete` 时自动跳过
 - `eda-run` / `eda-interactive` 新增 `--memory N`（单位为 G，只填数字如 `8`；按 1G = 1000MB 换算为 `bsub -R "rusage[mem=8000]"`）覆盖 Application Profile 默认内存请求
 
 ### Changed
