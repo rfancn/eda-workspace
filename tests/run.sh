@@ -1574,6 +1574,29 @@ rm -f "$TMP_ROOT/bpeek_called"
 rm -f "$FAKEBIN/bjobs" "$FAKEBIN/bpeek"
 unset TMP_ROOT_MARKER
 
+# 20.1 eda-log 支持 Virtuoso/ADE DP 日志（adp_*.stdout/.stderr）
+mkdir -p "$TMP_ROOT/adetest"
+printf 'ade-stdout\n' > "$TMP_ROOT/adetest/adp_fanyu_job001_123_0.stdout"
+printf 'ade-stderr\n' > "$TMP_ROOT/adetest/adp_fanyu_job001_123_0.stderr"
+cat > "$FAKEBIN/bjobs" <<'EOF'
+#!/bin/sh
+for a in "$@"; do
+    if [ "$a" = "job_name" ]; then
+        echo "job001"
+        exit 0
+    fi
+done
+echo "DONE"
+EOF
+chmod +x "$FAKEBIN/bjobs"
+ade_out=$(EDA_ROOT="$ROOT" PATH="$FAKEBIN:/usr/bin:/bin" "$ROOT/bin/eda-log" -d "$TMP_ROOT/adetest" 55555 2>&1)
+assert_eq "ade-stdout" "$ade_out" "eda-log: ADE stdout by job name match"
+ade_err=$(EDA_ROOT="$ROOT" PATH="$FAKEBIN:/usr/bin:/bin" "$ROOT/bin/eda-log" -e -d "$TMP_ROOT/adetest" 55555 2>&1)
+assert_eq "ade-stderr" "$ade_err" "eda-log: ADE stderr option"
+ade_name=$(EDA_ROOT="$ROOT" PATH=/usr/bin:/bin "$ROOT/bin/eda-log" --job-name job001 -d "$TMP_ROOT/adetest" 55555 2>&1)
+assert_eq "ade-stdout" "$ade_name" "eda-log: ADE --job-name override"
+rm -f "$FAKEBIN/bjobs"
+
 # 21. 内存显示：bapp 可用读真实值，不可用指路
 cat > "$FAKEBIN/bapp" <<'EOF'
 #!/bin/sh

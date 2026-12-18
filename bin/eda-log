@@ -15,17 +15,21 @@ fi
 . "$EDA_ROOT/lib/config.sh"
 
 FOLLOW=0
+USE_ERR=0
 LOG_DIR=${EDA_LOG_DIR:-logs}
 JOBID=""
+JOB_NAME_OVERRIDE=""
 
 usage() {
     cat <<EOF
 Usage:
-  eda-log [-f] [-d DIR] JOBID
+  eda-log [-f] [-e] [-d DIR] [--job-name NAME] JOBID
 
 Options:
   -f, --follow     持续跟踪日志
+  -e, --err        查看错误日志（.err / .stderr）
   -d, --dir DIR    日志目录（默认 EDA_LOG_DIR 或 logs）
+  --job-name NAME  指定 ADE 作业名，用于匹配 adp_*.stdout / adp_*.stderr
   -h, --help       显示帮助
 EOF
 }
@@ -36,9 +40,18 @@ while [ $# -gt 0 ]; do
             FOLLOW=1
             shift
             ;;
+        -e|--err)
+            USE_ERR=1
+            shift
+            ;;
         -d|--dir)
             [ $# -ge 2 ] || { usage >&2; exit 2; }
             LOG_DIR=$2
+            shift 2
+            ;;
+        --job-name)
+            [ $# -ge 2 ] || { usage >&2; exit 2; }
+            JOB_NAME_OVERRIDE=$2
             shift 2
             ;;
         -h|--help)
@@ -72,13 +85,76 @@ eda_is_uint "$JOBID" || {
 }
 
 # 查找日志文件
+WRAP_EXT=out
+ADE_EXT=stdout
+if [ "$USE_ERR" -eq 1 ]; then
+    WRAP_EXT=err
+    ADE_EXT=stderr
+fi
+
 OUT=""
-for f in "$LOG_DIR"/*."$JOBID".out; do
+for f in "$LOG_DIR"/*."$JOBID"."$WRAP_EXT"; do
     if [ -f "$f" ]; then
         OUT=$f
         break
     fi
 done
+
+# 未命中 wrapper 日志时，尝试查找 Virtuoso/ADE DP 编写的日志
+# Cadence 日志名为 adp_<...>.stdout / adp_<...>.stderr，目录由 asimenv.distributed logsDir 指定
+ADE_LOG=""
+if [ -z "$OUT" ]; then
+    ADE_JOB_NAME=$JOB_NAME_OVERRIDE
+    if [ -z "$ADE_JOB_NAME" ] && command -v bjobs >/dev/null 2>&1; then
+        ADE_JOB_NAME=$(bjobs -a -noheader -o "job_name" "$JOBID" 2>/dev/null | awk 'NR == 1 { print $1 }')
+    fi
+
+    _ade_find_log() {
+        _dir=$1
+        _ext=$2
+        _job=$3
+        _best=""
+        _count=0
+        for _f in "$_dir"/adp_*."$_ext"; do
+            [ -f "$_f" ] || continue
+            if [ -n "$_job" ]; then
+                case "$(basename "$_f")" in
+                    *"$_job"*) ;;
+                    *) continue ;;
+                esac
+            fi
+            _count=$((_count + 1))
+            if [ -z "$_best" ] || [ "$_f" -nt "$_best" ]; then
+                _best=$_f
+            fi
+        done
+        if [ "$_count" -eq 1 ] || { [ -n "$_job" ] && [ -n "$_best" ]; }; then
+            printf '%s' "$_best"
+        fi
+    }
+
+    if [ -n "$ADE_JOB_NAME" ]; then
+        ADE_LOG=$(_ade_find_log "$LOG_DIR" "$ADE_EXT" "$ADE_JOB_NAME")
+        [ -n "$ADE_LOG" ] || ADE_LOG=$(_ade_find_log "." "$ADE_EXT" "$ADE_JOB_NAME")
+    fi
+    if [ -z "$ADE_LOG" ]; then
+        # 无法匹配作业名时，仅在候选唯一时使用
+        _cand=$(_ade_find_log "$LOG_DIR" "$ADE_EXT" "")
+        if [ -n "$_cand" ]; then
+            ADE_LOG=$_cand
+        else
+            _cand=$(_ade_find_log "." "$ADE_EXT" "")
+            [ -n "$_cand" ] && ADE_LOG=$_cand
+        fi
+    fi
+    if [ -n "$ADE_LOG" ]; then
+        if [ "$FOLLOW" -eq 1 ]; then
+            exec tail -f "$ADE_LOG"
+        else
+            exec cat "$ADE_LOG"
+        fi
+    fi
+fi
 
 # 本地日志已命中且非 follow：直接读文件，跳过 LSF 查询
 if [ -n "$OUT" ] && [ "$FOLLOW" -eq 0 ]; then
@@ -137,4 +213,5 @@ fi
 
 echo "Log not found for job $JOBID"
 echo "Check working directory and logs directory."
+echo "For Virtuoso/ADE distributed logs, ensure adp_*.stdout is in $LOG_DIR or the current directory, or pass --job-name NAME."
 exit 1

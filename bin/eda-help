@@ -32,7 +32,9 @@ Job Management:
   eda-jobs
   eda-log JOBID
   eda-log -f JOBID
+  eda-log -e JOBID
   eda-log -d DIR JOBID
+  eda-log --job-name NAME JOBID
   eda-cancel JOBID
   eda-history
 

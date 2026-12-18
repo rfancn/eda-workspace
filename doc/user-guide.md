@@ -224,6 +224,8 @@ asimenv.distributed queueName string "normal"
 asimenv.distributed lsfNoOfProcessors string "4"
 asimenv.distributed selectLsfNoOfProcessors boolean t
 asimenv.distributed remoteShell string "ssh"
+asimenv.distributed logsDir string "."
+asimenv.distributed logsInPsf boolean t
 ```
 
 | 配置项 | 含义 |
@@ -233,6 +235,8 @@ asimenv.distributed remoteShell string "ssh"
 | `queueName=normal` | 提交到 LSF `normal` 队列（当前集群没有 `eda_virtuoso` 队列） |
 | `lsfNoOfProcessors=4` + `selectLsfNoOfProcessors=t` | 默认申请 4 个并行处理器 |
 | `remoteShell=ssh` | 远程连接使用 SSH（节点未安装 `rsh`） |
+| `logsDir=.` | ADE DP 作业日志写到共享的当前工程目录（`adp_*.stdout/.stderr`） |
+| `logsInPsf=t` | 同时把 stdout/stderr 日志保存到仿真结果 psf 目录 |
 
 如果站点新建了专用 LSF 队列（例如 `eda_virtuoso`），只需修改 `queueName` 的值并同步到 `/shared/eda/site/cadence/cdssetup/.cdsenv`，无需修改 modulefile。
 
@@ -271,6 +275,7 @@ virtuoso &
 
 - 已经打开的 Virtuoso 需重启，新的 module 环境变量和 `.cdsenv` 才会生效。
 - 提交后在终端可用 `eda-jobs` 或 `bjobs` 查看 LSF 作业；作业输出和仿真结果位于共享工作目录（如 `/shared/workspace` 或用户的 NFS 主目录），计算节点需可访问同一目录。
+- ADE DP 作业日志为工程目录下的 `adp_*.stdout` / `adp_*.stderr`，可用 `eda-log <JOBID>` 查看 stdout（自动通过 LSF 作业名匹配），`eda-log -e <JOBID>` 查看 stderr；`eda-log -f <JOBID>` 跟踪日志，`--job-name NAME` 可在 LSF 历史已清理时显式指定 ADE 作业名。
 - 可在 CIW 中执行 `envGetVal("asimenv.startup" "hostMode")` 确认值为 `distributed`，执行 `envGetVal("asimenv.distributed" "autoJobSubmit")` 确认值为 `t`。
 - 个人 `~/.cdsenv` 按 Cadence 原生优先级覆盖站点默认值；需要临时调整时也可在 Virtuoso 的 Options – Cdsenv Editor 中修改。
 
@@ -291,8 +296,14 @@ eda-log -f 12345
 # 查看已结束作业的日志文件
 eda-log 12345
 
+# 查看错误日志
+eda-log -e 12345
+
 # 指定日志目录
 eda-log -d /path/to/logs 12345
+
+# Virtuoso/ADE 分布式作业：按 ADE 作业名匹配 adp_*.stdout/.stderr
+eda-log --job-name job001 12345
 
 # 取消一个或多个作业
 eda-cancel 12345
@@ -310,6 +321,8 @@ eda-hosts -l
 ```
 
 `eda-log` 在本地日志已命中且未指定 `-f` 时，直接读取文件快照，不访问 LSF，速度快且不依赖 `bjobs`。查看运行中作业的实时输出请用 `eda-log -f`（底层 `bpeek -f`）。LSF 的 `-o`/`-e` 日志只在作业结束后拷回，运行期间以 `bpeek` 为准。
+
+对于 Virtuoso/ADE 分布式处理提交的作业，`eda-log` 找不到 `$LOG_DIR/*.<JOBID>.out` 时会继续在 `$LOG_DIR` 和当前目录查找 Cadence 生成的 `adp_*.stdout` / `adp_*.stderr`，并通过 `bjobs -o job_name <JOBID>` 的作业名匹配对应文件；`-e` 选择 stderr，`-f` 使用 `tail -f` 跟踪，`--job-name NAME` 可显式指定 ADE 作业名。站点 `.cdsenv` 已把 `logsDir` 设为 `"."`，因此这些日志位于启动 Virtuoso 的工程目录。
 
 `eda-cancel` 必须显式指定作业 ID，不提供不带参数的全量取消，避免误操作。
 
@@ -520,7 +533,7 @@ echo "$MODULEPATH"
 
 ### 找不到日志
 
-`eda-log` 默认在当前目录的 `logs/` 下查找 `*.<JOBID>.out`。如果提交时使用了 `-o`，请进入对应目录，或用 `eda-log -d DIR JOBID` 指定日志目录，或设置相同的 `EDA_LOG_DIR`。
+`eda-log` 默认在当前目录的 `logs/` 下查找 `*.<JOBID>.out`，并会在 `$LOG_DIR` 和当前目录查找 `adp_*.stdout` / `adp_*.stderr`。如果提交时使用了 `-o`，请进入对应目录，或用 `eda-log -d DIR JOBID` 指定日志目录，或设置相同的 `EDA_LOG_DIR`。Virtuoso ADE 作业若无法通过 LSF 作业名匹配，可用 `eda-log --job-name <ADE作业名> JOBID` 或进入启动 Virtuoso 的工程目录执行；需要查看 stderr 时加 `-e`。
 
 ### 想确认实际提交参数
 

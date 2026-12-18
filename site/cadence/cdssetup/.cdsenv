@@ -7,3 +7,6 @@ asimenv.distributed queueName string "normal"
 asimenv.distributed lsfNoOfProcessors string "4"
 asimenv.distributed selectLsfNoOfProcessors boolean t
 asimenv.distributed remoteShell string "ssh"
+; ADE 分布式作业日志写到共享工程目录，便于 eda-log 查看
+asimenv.distributed logsDir string "."
+asimenv.distributed logsInPsf boolean t
