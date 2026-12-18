@@ -13,6 +13,7 @@ eda_write_profile() {
 
     _local_dir=$_pdir/eda.d
     _tmp_snap=$(mktemp -d "$_pdir/.eda.d.XXXXXX") || { echo "ERROR: Failed to create profile snapshot" >&2; return 1; }
+    chmod 755 "$_tmp_snap" || { rm -rf "$_tmp_snap"; echo "ERROR: Failed to set permissions on $_local_dir" >&2; return 1; }
 
     # 将登录阶段需要读取的文件复制为本地快照；LSF/site/补全文件缺失时跳过
     _snap_failed=0
@@ -142,6 +143,14 @@ EOF
     then
         rm -f "$_tmp_sh" "$_tmp_csh"
         rm -rf "$_tmp_snap"
+        return 1
+    fi
+
+    # 快照目录需要非 root 用户可遍历（mktemp -d 默认 700，嵌套目录可能受 root umask 影响）
+    if ! find "$_tmp_snap" -type d -exec chmod 755 {} +; then
+        rm -f "$_tmp_sh" "$_tmp_csh"
+        rm -rf "$_tmp_snap"
+        echo "ERROR: Failed to set permissions on $_local_dir" >&2
         return 1
     fi
 

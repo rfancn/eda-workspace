@@ -2240,6 +2240,8 @@ assert_eq "export LSF_MARKER=fake-lsf-sh" "$(cat "$PROF_DIR/eda.d/profile.lsf")"
 assert_eq "setenv LSF_MARKER fake-lsf-csh" "$(cat "$PROF_DIR/eda.d/cshrc.lsf")" "profile: LSF csh snapshot copied"
 assert_contains "export SITE_SAW_LSF" "$(cat "$PROF_DIR/eda.d/site/env.sh")" "profile: site env snapshot copied"
 if [ -r "$PROF_DIR/eda.d/etc/completions/eda.bash" ]; then pass "profile: completion snapshot copied"; else fail "profile: completion snapshot copied"; fi
+assert_eq "drwxr-xr-x" "$(ls -ld "$PROF_DIR/eda.d" | cut -c1-10)" "profile: snapshot dir traversable"
+assert_eq "drwxr-xr-x" "$(ls -ld "$PROF_DIR/eda.d/etc/profile.d" | cut -c1-10)" "profile: snapshot subdir traversable"
 
 # 生成的登录/加载脚本不得引用 NFS 路径
 for _script in "$PROF_DIR/eda.sh" "$PROF_DIR/eda.d/load.sh" "$PROF_DIR/eda.csh" "$PROF_DIR/eda.d/load.csh"; do
