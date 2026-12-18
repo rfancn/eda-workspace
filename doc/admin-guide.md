@@ -179,26 +179,7 @@ cp /shared/eda/etc/completions/eda.bash /etc/profile.d/eda.d/etc/completions/
 [ -r /shared/eda/site/env.sh ] && cp /shared/eda/site/env.sh /etc/profile.d/eda.d/site/
 ```
 
-再写入本地加载脚本 `/etc/profile.d/eda.d/load.sh`（`EDA_ROOT` 按站点替换）：
-
-```sh
-# /etc/profile.d/eda.d/load.sh
-if [ -z "${EDA_ROOT:-}" ]; then
-    EDA_ROOT='/shared/eda'
-fi
-export EDA_ROOT
-
-_EDA_LOCAL_ENV_DIR='/etc/profile.d/eda.d'
-
-if [ -r "$_EDA_LOCAL_ENV_DIR/profile.lsf" ]; then
-    . "$_EDA_LOCAL_ENV_DIR/profile.lsf"
-fi
-
-if [ -r "$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.sh" ]; then
-    . "$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.sh"
-fi
-unset _EDA_LOCAL_ENV_DIR
-```
+写入本地加载脚本 `/etc/profile.d/eda.d/load.sh`，内容同上文“登录环境初始化”中生成的 `load.sh`（仅按站点替换 `EDA_ROOT`）。
 
 再在 `/etc/profile.d/eda.sh` 写入：
 
@@ -256,6 +237,8 @@ endif
 ```
 
 root 需要时执行 `source /etc/profile.d/eda.d/load.csh` 手动初始化。
+
+注意：`/etc/profile.d/eda.d/` 由 `install.sh environment` 整体替换，手工修改其中的 `load.sh|csh` 或快照文件会在下次执行安装时丢失；站点定制请修改 `site/env.sh|csh` 后重新执行安装。
 
 ### 3.3 ETX 登录环境
 
