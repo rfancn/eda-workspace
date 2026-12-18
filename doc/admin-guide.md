@@ -281,7 +281,7 @@ eda-run --cpu 32 spectre input.scs
 | `EDA_INTERACTIVE_NCPU` | 交互式 CPU 数量（来自 `etc/eda.conf`） | 是，`eda-interactive` 使用 |
 | `EDA_APP_COMMANDS` | 命令名到应用的映射（空格分隔；命令名不得跨应用重复） | 是，`eda-run` / `eda-interactive` 命令模式用于解析策略 |
 | `EDA_DEFAULT_MODULE` | 命令不在 `PATH` 时自动加载的默认 module | 是，`eda-run` / `eda-interactive --` 命令模式 |
-| `EDA_JOB_TYPE` | `batch` 或 `gui` | 是，`gui` 时 `eda-run` / `eda-submit` 拒绝提交；`eda-interactive --` 命令模式同样拦截 |
+| `EDA_JOB_TYPE` | `batch` 或 `gui` | 是，`gui` 时 `eda-run` 自动本地启动 GUI（不提交 LSF），`eda-submit` 拒绝提交，`eda-interactive --` 命令模式拦截；分派只看应用配置，忽略环境变量覆盖 |
 
 `EDA_APP_COMMANDS` 让策略跟随提交的命令名，而不是当前加载了哪个 module。对 `eda-run` 和 `eda-interactive --` 命令模式，不同 module 混载是合法的，不会再因 `EDA_APP` 而误拦 GUI 或错用策略；`--profile` 只覆盖 profile，不改变命令解析结果。`eda-submit` 没有命令名可解析，仍使用当前 module 的 `EDA_APP` 上下文。
 
@@ -307,7 +307,7 @@ EDA_DEFAULT_MODULE=${EDA_DEFAULT_MODULE:-cadence/spectre/20.10.073-isr1}
 
 `eda-top` 的 `MEM_REQ` 是 LSF 报告的内存请求值，不是实际使用量；其每槽/整作业语义取决于 `RESOURCE_RESERVE_PER_SLOT`。
 
-Virtuoso、Verdi、vManager、WaveView、SimVision 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由对应 `etc/apps.d/<app>.conf` 提供。`eda-run` 和 `eda-submit` 会在 `EDA_JOB_TYPE=gui` 时拒绝提交，避免误把 GUI 应用送进批处理队列；确需无界面批处理时可设置 `EDA_JOB_TYPE=batch`。GUI 应用推荐用 `eda-gui <command>` 在本地 ETX/X11 桌面启动（自动加载默认 module 与探测 ETX 显示），不要通过 `bsub` 自动包装 GUI 启动命令，避免破坏 EDA 软件之间的调用关系。
+Virtuoso、Verdi、vManager、WaveView、SimVision 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由对应 `etc/apps.d/<app>.conf` 提供。`eda-run` 在解析到 GUI 应用时自动在本地 ETX/X11 桌面启动（自动加载默认 module 与探测 ETX 显示），不走 LSF；`eda-submit` 会拒绝 GUI 应用上下文，`eda-interactive --` 会拦截 GUI 命令，`EDA_JOB_TYPE=batch` 环境变量不再能覆盖该行为。不要通过 `bsub` 自动包装 GUI 启动命令，避免破坏 EDA 软件之间的调用关系。
 
 ### 4.2 新增软件版本或应用
 

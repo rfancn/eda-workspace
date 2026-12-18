@@ -6,19 +6,20 @@
 
 ### Added
 
-- 新增 `eda-gui` 本地 GUI 启动命令：仅允许 `EDA_JOB_TYPE=gui` 应用，自动解析应用/默认 module，在 `DISPLAY` 未设置时自动探测当前用户的 ETX 会话显示，直接在本机启动 Virtuoso/Verdi/vManager/WaveView；附带 Bash 补全与全量测试
-- 新增 SimVision GUI 应用：`etc/apps.d/simvision.conf`（`EDA_JOB_TYPE=gui`）、`modulefiles/cadence/simvision/20.09.004` 与 LSF Application Profile `simvision`，可通过 `eda-gui simvision` 启动
+- `eda-run` 按应用配置自动分派 GUI 应用：`EDA_JOB_TYPE=gui` 时在本地 ETX/X11 桌面启动（原 `eda-gui` 已合并并删除），自动解析应用/默认 module，`DISPLAY` 未设置时自动探测当前用户的 ETX 会话显示，`--dry-run` 打印本地启动计划；GUI 路径静默忽略 LSF 专有选项
+- 新增 SimVision GUI 应用：`etc/apps.d/simvision.conf`（`EDA_JOB_TYPE=gui`）、`modulefiles/cadence/simvision/20.09.004` 与 LSF Application Profile `simvision`，可通过 `eda-run simvision` 启动
 - 基于最新 `modulefiles/` 补齐全部 EDA 应用：同步 Cadence/Synopsys/Mentor/ATEC 各版本 Modulefile，新增全部 29 个应用的 `etc/apps.d/<app>.conf`（默认 CPU=2、默认 module 与命令映射）及对应 LSF Application Profile
 - 测试覆盖全部应用与 `EDA_APP_COMMANDS`：逐个验证 `eda-apps` / `eda-info` / `eda-resources` / `eda-run` / `eda-interactive`（含 GUI 拦截、自动加载 module、--module 覆盖）及 modulefile 软件根目录回退
 - `install.sh add-firewall-rules` / `remove-firewall-rules`：按当前节点角色（master / client / compute，交互式选择）配置或移除 firewalld rich rules；优先从 `lsf.conf` 与 `lsf.cluster.*` 解析节点和端口信息，缺失时交互式提示输入；支持 `--dry-run`，幂等增删并按需放行 LIM/RES/sbatchd/查询端口、RES 动态端口及 NIOS 端口
 - Bash Tab 补全（`etc/completions/eda.bash`）：`eda-run` 第一个位置参数补齐 `etc/apps.d` 声明的命令（如 `spectre`、`simv`）与 PATH 命令，选项名及 `--profile`、`--queue`（分别来自 `bapp -l`、`bqueues`）取值补全；`install.sh` 随包部署，交互 Bash 登录后自动加载
-- C Shell（tcsh）Tab 补全（`etc/completions/eda.tcsh` + `eda-complete.bash`）：复用 Bash 补全逻辑，支持 `eda-run` / `eda-gui` 命令位、选项名、`--profile` / `--queue` 取值与命令后文件名回退；交互 tcsh 登录后自动加载，原生 bsd-csh 不支持 `complete` 时自动跳过
+- C Shell（tcsh）Tab 补全（`etc/completions/eda.tcsh` + `eda-complete.bash`）：复用 Bash 补全逻辑，支持 `eda-run` 命令位、选项名、`--profile` / `--queue` 取值与命令后文件名回退；交互 tcsh 登录后自动加载，原生 bsd-csh 不支持 `complete` 时自动跳过
 - `eda-run` / `eda-interactive` 新增 `--memory N`（单位为 G，只填数字如 `8`；按 1G = 1000MB 换算为 `bsub -R "rusage[mem=8000]"`）覆盖 Application Profile 默认内存请求
 
 ### Changed
 
-- `eda-run` / `eda-interactive` 命令模式对命令映射到的 GUI 应用在自动加载 module 前提前拦截，错误提示引导使用 `eda-gui`
-- Bash 补全按 `EDA_JOB_TYPE` 过滤：`eda-run` 不再提示 GUI 应用命令，`eda-gui` 仅提示 GUI 应用命令
+- `eda-interactive --` 命令模式对命令映射到的 GUI 应用在自动加载 module 前提前拦截，错误提示引导使用 `eda-run`；`eda-submit` 同样拦截 GUI 应用上下文
+- `EDA_JOB_TYPE` 环境变量不再覆盖应用配置的作业类型：`eda-run` 始终按解析应用的配置分派 GUI 本地启动或 LSF 批处理
+- Bash/tcsh 补全：`eda-run` 同时补全批处理与 GUI 应用命令；移除 `eda-gui` 补全
 - `eda-run` / `eda-interactive` 选项统一为自解释长选项，去掉 bsub 风格短选项 `-n` / `-q` / `-J` / `-o` / `-m`；`--name` 改为 `--job-name`、`--log` 改为 `--log-dir`、`--app` 改为 `--profile`（对用户统一使用 profile 概念，不暴露 LSF 命名）
 - `--profile` 未定义时，错误提示补充 `bapp -l` 查询可用 profile
 

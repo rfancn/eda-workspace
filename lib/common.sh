@@ -131,11 +131,15 @@ eda_quote() {
     printf "'%s'" "$_eda_q"
 }
 
-# GUI 应用批处理保护
+# GUI 应用批处理保护（按应用配置的默认类型判断，不受环境变量覆盖）
 eda_guard_gui() {
-    if [ "${EDA_JOB_TYPE:-}" = "gui" ]; then
+    _eda_guard_type=""
+    if [ -n "${EDA_APP:-}" ]; then
+        _eda_guard_type=$(eda_app_job_type "$EDA_APP")
+    fi
+    if [ "$_eda_guard_type" = "gui" ]; then
         eda_error "${EDA_APP:-This application} is a GUI application (EDA_JOB_TYPE=gui)."
-        echo "Use 'eda-gui' in an ETX/X11 desktop session instead, or set EDA_JOB_TYPE=batch to override." >&2
+        echo "Use 'eda-run' in an ETX/X11 desktop session instead (it launches GUI apps locally)." >&2
         exit 1
     fi
 }

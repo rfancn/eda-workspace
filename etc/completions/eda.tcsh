@@ -9,5 +9,4 @@ endif
 
 set _eda_comp_helper = "$EDA_ROOT/etc/completions/eda-complete.bash"
 
-complete eda-run 'p/*/`bash "$_eda_comp_helper" run`/'
-complete eda-gui 'p/*/`bash "$_eda_comp_helper" gui`/'
+complete eda-run 'p/*/`bash "$_eda_comp_helper"`/'

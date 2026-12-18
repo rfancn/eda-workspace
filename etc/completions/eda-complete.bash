@@ -3,7 +3,6 @@
 # 由 etc/completions/eda.tcsh 的 complete 规则调用；读取 tcsh 设置的
 # COMMAND_LINE 环境变量，复用 eda.bash 中的补全函数，保持与 Bash 补全一致。
 
-mode=${1:-run}
 EDA_ROOT=${EDA_ROOT:-/shared/eda}
 export EDA_ROOT
 
@@ -72,11 +71,7 @@ if [ "${#COMP_WORDS[@]}" -eq 0 ] || [ -z "${COMP_WORDS[0]}" ]; then
     exit 0
 fi
 
-if [ "$mode" = "gui" ]; then
-    _eda_gui
-else
-    _eda_run
-fi
+_eda_run
 
 # 无命令候选时回退到文件名补全（对应 Bash 的 complete -o default）
 if [ "${#COMPREPLY[@]}" -eq 0 ]; then

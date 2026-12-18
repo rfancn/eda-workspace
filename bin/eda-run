@@ -32,13 +32,18 @@ Options:
   --profile PROFILE  Override application profile (default: app policy)
   --memory GB        Memory size in GB, number only, e.g. 8 (default: from application profile; 1G = 1000MB)
   --module MODULE    Load this module for the submission (default: app default module)
-  --dry-run          Print the bsub command without submitting
+  --dry-run          Print the bsub command (or local launch plan for GUI apps) without running
   --help             Show help
 
 Examples:
   eda-run spectre input.scs
   eda-run --cpu 16 --memory 8 spectre input.scs
   eda-run --module cadence/spectre/23.1 spectre input.scs
+  eda-run virtuoso
+  eda-run --dry-run virtuoso
+
+GUI applications (EDA_JOB_TYPE=gui, e.g. virtuoso, verdi, simvision) are launched
+locally in the ETX/X11 desktop; batch-only options above are ignored for them.
 EOF
 }
 
@@ -95,15 +100,6 @@ if [ -z "$1" ]; then
     exit 2
 fi
 
-# 用户显式传入的选项值先校验（失败不进入应用解析 / module 加载）
-[ -z "$NCPU_OVERRIDE" ] || eda_validate_cpu "$NCPU_OVERRIDE"
-[ -z "$APP_OVERRIDE" ] || eda_validate_profile "$APP_OVERRIDE"
-[ -z "$QUEUE" ] || eda_validate_queue "$QUEUE"
-MEMORY_MB=""
-if [ -n "$MEMORY_OVERRIDE" ]; then
-    MEMORY_MB=$(eda_memory_to_mb "$MEMORY_OVERRIDE") || exit 2
-fi
-
 # 策略跟命令走：按命令名解析应用，解析不到回退 EDA_APP（module 上下文）
 EDA_RESOLVED_APP=$(eda_resolve_app "$(basename "$1")")
 if [ -n "$EDA_RESOLVED_APP" ]; then
@@ -114,11 +110,25 @@ if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
     eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
 
-# 命令已映射到 GUI 应用时提前拦截，避免无意义地自动加载 module；EDA_JOB_TYPE=batch 仍可覆盖
-if [ -n "$EDA_RESOLVED_APP" ] && [ -z "${EDA_JOB_TYPE:-}" ] && [ "$(eda_app_job_type "$EDA_RESOLVED_APP")" = "gui" ]; then
+# GUI 应用分派到本地启动路径；批处理专有选项在此路径下静默忽略
+if [ -n "$EDA_RESOLVED_APP" ] && [ "$(eda_app_job_type "$EDA_RESOLVED_APP")" = "gui" ]; then
     EDA_APP=$EDA_RESOLVED_APP
-    EDA_JOB_TYPE=gui
-    eda_guard_gui
+    export EDA_APP
+    if [ ! -r "$EDA_ROOT/lib/gui.sh" ]; then
+        eda_die "Incomplete installation: $EDA_ROOT/lib/gui.sh not found"
+    fi
+    . "$EDA_ROOT/lib/gui.sh"
+    eda_launch_gui "$MODULE_OVERRIDE" "$DRY_RUN" "$@"
+    exit $?
+fi
+
+# 批处理路径：用户显式传入的选项值先校验（失败不进入 module 加载）
+[ -z "$NCPU_OVERRIDE" ] || eda_validate_cpu "$NCPU_OVERRIDE"
+[ -z "$APP_OVERRIDE" ] || eda_validate_profile "$APP_OVERRIDE"
+[ -z "$QUEUE" ] || eda_validate_queue "$QUEUE"
+MEMORY_MB=""
+if [ -n "$MEMORY_OVERRIDE" ]; then
+    MEMORY_MB=$(eda_memory_to_mb "$MEMORY_OVERRIDE") || exit 2
 fi
 
 # 自动加载判断只需探测默认 module；在子 shell 加载配置，避免用旧 EDA_APP 污染当前环境

@@ -22,11 +22,11 @@ Interactive:
   eda-interactive
   eda-interactive --cpu 8
 
-Local GUI (ETX / X11 desktop):
-  eda-gui virtuoso
-  eda-gui verdi &
-  eda-gui vmanager -gui
-  eda-gui --module synopsys/verdi/n-2017.12-sp2 verdi
+Local GUI (ETX / X11 desktop, same eda-run command):
+  eda-run virtuoso
+  eda-run verdi &
+  eda-run vmanager -gui
+  eda-run --module synopsys/verdi/n-2017.12-sp2 verdi
 
 Job Management:
   eda-jobs

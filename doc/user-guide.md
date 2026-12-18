@@ -34,9 +34,8 @@ eda-info
 
 | 命令 | 功能 | 对应 LSF |
 | --- | --- | --- |
-| `eda-run` | 提交批处理作业 | `bsub` |
+| `eda-run` | 提交批处理作业；GUI 应用自动在本地 ETX/X11 桌面启动 | `bsub` / 本地进程 |
 | `eda-interactive` | 申请交互式计算资源 | `bsub -Is` |
-| `eda-gui` | 在本地 ETX/X11 桌面启动 GUI 应用 | 本地进程（不经过 LSF） |
 | `eda-jobs` | 查看自己的作业 | `bjobs` |
 | `eda-log` | 查看作业日志 | `bpeek` / 日志文件 |
 | `eda-cancel` | 取消作业 | `bkill` |
@@ -133,7 +132,7 @@ eda-run --memory 8 spectre input.scs
 - 提交成功且从 bsub 输出中提取到 jobid 时，回显 `Next steps`（`eda-log -f` / `eda-top` / `eda-cancel`），退出码透传。LSF 的 `-o`/`-e` 日志在作业结束后才拷回共享目录；作业运行中请用 `eda-log -f`（底层 `bpeek`）查看实时输出。
 - `eda-run` / `eda-submit` 捕获 bsub 的 stdout 和 stderr 后统一回显到 **stdout**，`Next steps` 也在 stdout；脚本若解析 stdout 需知悉这一流语义。
 - 本期不支持作业数组；需要回归数组时请直接使用 `bsub -J "name[1-100]"`。
-- Virtuoso、Verdi 等 GUI 应用（`EDA_JOB_TYPE=gui`）不能通过 `eda-run` / `eda-submit` 提交；请使用 ETX 会话。确需批处理时，可显式设置 `EDA_JOB_TYPE=batch` 覆盖。
+- Virtuoso、Verdi 等 GUI 应用（`EDA_JOB_TYPE=gui`）直接使用 `eda-run <command>` 在本地 ETX/X11 桌面启动（参见 §4.1）；`eda-submit` 会拒绝 GUI 应用上下文，`eda-interactive --` 会拦截 GUI 命令。
 - 内存请求默认由 Application Profile 的 `RES_REQ` 管理；`--memory N` 会按 G 为单位（只填数字，1G = 1000MB）换算后追加 `-R "rusage[mem=...]"` 覆盖该默认值（例：`--memory 8` → `rusage[mem=8000]`）。`--module` 用于加载软件 module，与内存无关。
 - 交互式 Bash 登录后自动启用 Tab 补全：命令位置补齐 `etc/apps.d` 声明的命令（如 `spectre`、`simv`）及 PATH 命令，选项名与 `--profile` / `--queue` 取值分别从 `bapp -l` / `bqueues` 补齐。非登录 shell 可手动 `. "$EDA_ROOT/etc/completions/eda.bash"`。
 - C Shell 用户需使用 tcsh（原生 bsd-csh 不支持可编程补全）：交互式 tcsh 登录后自动加载 `etc/completions/eda.tcsh`，补全行为与 Bash 一致；非登录 shell 可手动 `source "$EDA_ROOT/etc/completions/eda.tcsh"`。
@@ -171,33 +170,38 @@ eda-interactive --module cadence/spectre/20.10.073-isr1
 
 直接跟位置参数而不使用 `--` 会报 `Unexpected argument` 并提示改用 `--`。
 
-`eda-interactive` 只是申请交互式资源，不等于 ETX 图形桌面。Virtuoso、Verdi、vManager、WaveView、SimVision 等 GUI 应用应使用 `eda-gui` 在 ETX 桌面中启动（见 §4.1）。交互式作业不写提交审计，也不回显 `Next steps`。
+`eda-interactive` 只是申请交互式资源，不等于 ETX 图形桌面。Virtuoso、Verdi、vManager、WaveView、SimVision 等 GUI 应用应使用 `eda-run` 在 ETX 桌面中启动（见 §4.1）。交互式作业不写提交审计，也不回显 `Next steps`。
 
-### 4.1 本地 GUI 应用（eda-gui）
+### 4.1 本地 GUI 应用（eda-run）
 
-`eda-gui` 专门用于在本地 ETX/X11 图形桌面启动 GUI 应用，**不经过 LSF**：
+`eda-run` 按应用配置（`etc/apps.d/<app>.conf` 的默认 `EDA_JOB_TYPE`）自动分派：`gui` 应用在本地 ETX/X11 图形桌面启动，**不经过 LSF**，其余应用走 LSF 批处理：
 
 ```sh
-eda-gui virtuoso
-eda-gui verdi &
-eda-gui vmanager -gui
-eda-gui simvision
-eda-gui --module synopsys/verdi/n-2017.12-sp2 verdi
+eda-run virtuoso
+eda-run verdi &
+eda-run vmanager -gui
+eda-run simvision
+eda-run --module synopsys/verdi/n-2017.12-sp2 verdi
+eda-run --dry-run virtuoso
 ```
+
+GUI 路径参数：
 
 | 参数 | 含义 | 默认值 |
 | --- | --- | --- |
 | `--module` | 启动前加载的 module（总是加载并优先） | 命令缺失时使用 `etc/apps.d/<app>.conf` 的 `EDA_DEFAULT_MODULE` |
+| `--dry-run` | 打印本地启动计划（应用、module、命令、DISPLAY、exec 行），不实际启动 | — |
 | `--help` | 帮助 | — |
 
 行为说明：
 
-- 只允许 `EDA_JOB_TYPE=gui` 的应用（当前为 `virtuoso`、`verdi`、`vmanager`、`wv`、`simvision`）；传入批处理应用（如 `spectre`）会报错并提示改用 `eda-run` / `eda-interactive`。
+- GUI 应用（当前为 `virtuoso`、`verdi`、`vmanager`、`wv`、`simvision`）由应用配置自动识别并本地启动；分派不受 `EDA_JOB_TYPE` 环境变量覆盖影响，无需用户区分命令。
+- LSF 专有选项（`--cpu`、`--queue`、`--job-name`、`--log-dir`、`--profile`、`--memory`）在 GUI 路径下静默忽略。
 - 命令不在 `PATH` 时自动加载 `apps.d` 的默认 module；已加载版本优先，`--module` 可覆盖。
 - `DISPLAY` 已设置时直接使用；未设置时自动探测当前用户正在运行的 ETX 会话显示（如 `:2`）并导出 `DISPLAY`；两者都没有时报错并提示在 ETX 桌面终端中运行或使用 SSH X11 转发。
 - 直接 `exec` 目标命令，参数原样透传；需要终端立即返回时在命令后加 `&`。
 - 输出 `Module:` / `Command:` / 自动探测的 `DISPLAY:` 到 stderr，不污染应用标准输出。
-- Bash 与 tcsh 补全按 `EDA_JOB_TYPE` 过滤：`eda-run` 只补全批处理命令，`eda-gui` 只补全 GUI 命令。
+- Bash 与 tcsh 补全：`eda-run` 同时补全批处理与 GUI 应用命令。
 
 `eda-interactive` 同样支持 `--memory N`（单位 G，只填数字，如 `--memory 8` 表示 8G）覆盖 Application Profile 的默认内存请求。`--module` 用于加载软件 module，与内存无关。
 

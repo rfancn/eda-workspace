@@ -90,10 +90,9 @@ if [ ! -r "$EDA_ROOT/lib/config.sh" ]; then
     eda_die "Incomplete installation: $EDA_ROOT/lib/config.sh not found"
 fi
 
-# 命令模式映射到 GUI 应用时提前拦截，避免无意义地自动加载 module；EDA_JOB_TYPE=batch 仍可覆盖
-if [ $# -gt 0 ] && [ -n "${EDA_RESOLVED_APP:-}" ] && [ -z "${EDA_JOB_TYPE:-}" ] && [ "$(eda_app_job_type "$EDA_RESOLVED_APP")" = "gui" ]; then
+# 命令模式映射到 GUI 应用时提前拦截，避免无意义地自动加载 module（忽略环境变量覆盖）
+if [ $# -gt 0 ] && [ -n "${EDA_RESOLVED_APP:-}" ] && [ "$(eda_app_job_type "$EDA_RESOLVED_APP")" = "gui" ]; then
     EDA_APP=$EDA_RESOLVED_APP
-    EDA_JOB_TYPE=gui
     eda_guard_gui
 fi
 

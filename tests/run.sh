@@ -277,19 +277,20 @@ for _conf in "$ROOT"/etc/apps.d/*.conf; do
     for _c in $_cmds; do
         assert_contains "$_c" "$ALL_APPS_OUT" "allapps: eda-apps lists command $_c"
         if [ "$_jobtype" = "gui" ]; then
-            _out=$(env -i PATH="$ALL_BIN:$ALL_CMD_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/all-logs" "$ROOT/bin/eda-run" --dry-run "$_c" arg 2>&1)
-            assert_eq "1" "$?" "allapps: eda-run gui block ($_c)"
-            assert_contains "is a GUI application" "$_out" "allapps: eda-run gui message ($_c)"
-            _out=$(env -i PATH="$ALL_BIN:$ALL_CMD_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_JOB_TYPE=batch EDA_LOG_DIR="$TMP_ROOT/all-logs" "$ROOT/bin/eda-run" --dry-run "$_c" arg 2>&1)
-            assert_eq "0" "$?" "allapps: eda-run gui override rc ($_c)"
-            assert_contains "-app '$_lsf'" "$_out" "allapps: eda-run gui override profile ($_c)"
+            _out=$(env -i PATH="$ALL_BIN:$ALL_CMD_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" "$ROOT/bin/eda-run" --dry-run "$_c" arg 2>&1)
+            assert_eq "0" "$?" "allapps: eda-run gui local rc ($_c)"
+            assert_contains "Launch          : local GUI (not LSF)" "$_out" "allapps: eda-run gui message ($_c)"
+            assert_contains "Command         : $ALL_CMD_BIN/$_c" "$_out" "allapps: eda-run gui command ($_c)"
+            _out=$(env -i PATH="$ALL_BIN:$ALL_CMD_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_JOB_TYPE=batch "$ROOT/bin/eda-run" --dry-run "$_c" arg 2>&1)
+            assert_eq "0" "$?" "allapps: eda-run gui ignores env override rc ($_c)"
+            assert_contains "Launch          : local GUI (not LSF)" "$_out" "allapps: eda-run gui ignores env override ($_c)"
 
             _int_out=$(env -i PATH="$ALL_BIN:$ALL_CMD_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- "$_c" arg 2>&1)
             assert_eq "1" "$?" "allapps: eda-interactive gui block ($_c)"
             assert_contains "is a GUI application" "$_int_out" "allapps: eda-interactive gui message ($_c)"
             _int_out=$(env -i PATH="$ALL_BIN:$ALL_CMD_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_JOB_TYPE=batch "$ROOT/bin/eda-interactive" -- "$_c" arg 2>&1)
-            assert_eq "0" "$?" "allapps: eda-interactive gui override rc ($_c)"
-            assert_contains "-app $_lsf" "$_int_out" "allapps: eda-interactive gui override profile ($_c)"
+            assert_eq "1" "$?" "allapps: eda-interactive gui env override still blocked ($_c)"
+            assert_contains "is a GUI application" "$_int_out" "allapps: eda-interactive gui env override message ($_c)"
         else
             _out=$(env -i PATH="$ALL_BIN:$ALL_CMD_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/all-logs" "$ROOT/bin/eda-run" --dry-run "$_c" arg 2>&1)
             assert_eq "0" "$?" "allapps: eda-run dry-run rc ($_c)"
@@ -303,19 +304,29 @@ for _conf in "$ROOT"/etc/apps.d/*.conf; do
         fi
 
         # 命令不在 PATH 时自动加载默认 module
-        _auto_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/all-logs" EDA_JOB_TYPE=batch "$ROOT/bin/eda-run" --dry-run "$_c" arg 2>&1)
-        assert_eq "0" "$?" "allapps: eda-run auto-load rc ($_c)"
-        assert_contains "$_mod (auto-loaded)" "$_auto_out" "allapps: eda-run auto-load module ($_c)"
-        assert_contains "-app '$_lsf'" "$_auto_out" "allapps: eda-run auto-load profile ($_c)"
+        if [ "$_jobtype" = "gui" ]; then
+            _auto_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" DISPLAY=":99" "$ROOT/bin/eda-run" --dry-run "$_c" arg 2>&1)
+            assert_eq "0" "$?" "allapps: eda-run gui auto-load rc ($_c)"
+            assert_contains "$_mod (auto-loaded)" "$_auto_out" "allapps: eda-run gui auto-load module ($_c)"
 
-        _auto_int=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" EDA_JOB_TYPE=batch "$ROOT/bin/eda-interactive" -- "$_c" arg 2>&1)
-        assert_eq "0" "$?" "allapps: eda-interactive auto-load rc ($_c)"
-        assert_contains "$_mod (auto-loaded)" "$_auto_int" "allapps: eda-interactive auto-load module ($_c)"
-        assert_contains "-app $_lsf" "$_auto_int" "allapps: eda-interactive auto-load profile ($_c)"
+            _auto_int=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" EDA_JOB_TYPE=batch "$ROOT/bin/eda-interactive" -- "$_c" arg 2>&1)
+            assert_eq "1" "$?" "allapps: eda-interactive gui override blocked rc ($_c)"
+            assert_contains "is a GUI application" "$_auto_int" "allapps: eda-interactive gui override blocked message ($_c)"
+        else
+            _auto_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/all-logs" EDA_JOB_TYPE=batch "$ROOT/bin/eda-run" --dry-run "$_c" arg 2>&1)
+            assert_eq "0" "$?" "allapps: eda-run auto-load rc ($_c)"
+            assert_contains "$_mod (auto-loaded)" "$_auto_out" "allapps: eda-run auto-load module ($_c)"
+            assert_contains "-app '$_lsf'" "$_auto_out" "allapps: eda-run auto-load profile ($_c)"
+
+            _auto_int=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" EDA_JOB_TYPE=batch "$ROOT/bin/eda-interactive" -- "$_c" arg 2>&1)
+            assert_eq "0" "$?" "allapps: eda-interactive auto-load rc ($_c)"
+            assert_contains "$_mod (auto-loaded)" "$_auto_int" "allapps: eda-interactive auto-load module ($_c)"
+            assert_contains "-app $_lsf" "$_auto_int" "allapps: eda-interactive auto-load profile ($_c)"
+        fi
     done
 done
 
-# 4.4 eda-gui：仅允许 GUI 应用、本地启动、自动加载 module、DISPLAY 探测与参数透传
+# 4.4 eda-run GUI 分派：按应用类型本地启动、自动加载 module、DISPLAY 探测与参数透传
 GUI_BIN="$TMP_ROOT/gui-bin"
 GUI_ARGV="$TMP_ROOT/gui-argv"
 mkdir -p "$GUI_BIN"
@@ -340,7 +351,7 @@ EOF
         chmod +x "$GUI_BIN/$_c"
     done
 done
-assert_eq "5" "$GUI_APP_COUNT" "eda-gui: GUI app count"
+assert_eq "5" "$GUI_APP_COUNT" "eda-run gui: GUI app count"
 
 for _conf in "$ROOT"/etc/apps.d/*.conf; do
     _jt=$( . "$_conf" >/dev/null 2>&1; printf '%s' "${EDA_JOB_TYPE:-}" )
@@ -353,53 +364,62 @@ for _conf in "$ROOT"/etc/apps.d/*.conf; do
     _mod=${_meta%%|*}; _cmds=${_meta#*|}
     for _c in $_cmds; do
         rm -f "$GUI_ARGV"
-        _gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-gui" "$_c" "arg with space" '$HOME' 2>&1)
-        assert_eq "0" "$?" "eda-gui: local launch rc ($_c)"
-        assert_contains "Command: $GUI_BIN/$_c" "$_gui_out" "eda-gui: command path ($_c)"
+        _gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-run" "$_c" "arg with space" '$HOME' 2>&1)
+        assert_eq "0" "$?" "eda-run gui: local launch rc ($_c)"
+        assert_contains "Command: $GUI_BIN/$_c" "$_gui_out" "eda-run gui: command path ($_c)"
         if grep -qx 'ARGC=2' "$GUI_ARGV" 2>/dev/null &&
            grep -qxF 'ARG=[arg with space]' "$GUI_ARGV" &&
            grep -qxF 'ARG=[$HOME]' "$GUI_ARGV" &&
            grep -qxF 'DISPLAY=:99' "$GUI_ARGV" &&
            grep -qxF "EDA_APP=$_app" "$GUI_ARGV"; then
-            pass "eda-gui: argv/display passthrough ($_c)"
+            pass "eda-run gui: argv/display passthrough ($_c)"
         else
-            fail "eda-gui: argv/display passthrough ($_c)"
+            fail "eda-run gui: argv/display passthrough ($_c)"
         fi
 
         rm -f "$GUI_ARGV"
-        _gui_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-gui" "$_c" autoarg 2>&1)
-        assert_eq "0" "$?" "eda-gui: auto-load rc ($_c)"
-        assert_contains "$_mod (auto-loaded)" "$_gui_out" "eda-gui: auto-load module ($_c)"
-        assert_contains "Command: $ALL_AUTO_BIN/$_c" "$_gui_out" "eda-gui: auto-load command ($_c)"
+        _gui_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-run" "$_c" autoarg 2>&1)
+        assert_eq "0" "$?" "eda-run gui: auto-load rc ($_c)"
+        assert_contains "$_mod (auto-loaded)" "$_gui_out" "eda-run gui: auto-load module ($_c)"
+        assert_contains "Command: $ALL_AUTO_BIN/$_c" "$_gui_out" "eda-run gui: auto-load command ($_c)"
     done
 done
 
-# 批处理应用拒绝
-_gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" "$ROOT/bin/eda-gui" spectre 2>&1)
-assert_eq "1" "$?" "eda-gui: batch app rejected rc"
-assert_contains "not a GUI application" "$_gui_out" "eda-gui: batch app rejected message"
-# 未知应用拒绝
-_gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" "$ROOT/bin/eda-gui" no_such_gui 2>&1)
-assert_eq "1" "$?" "eda-gui: unknown app rejected rc"
-assert_contains "Unsupported GUI application" "$_gui_out" "eda-gui: unknown app rejected message"
-# 帮助与参数错误
-_gui_out=$(EDA_ROOT="$ROOT" "$ROOT/bin/eda-gui" --help 2>&1)
-assert_eq "0" "$?" "eda-gui: help rc"
-assert_contains "Usage:" "$_gui_out" "eda-gui: help usage"
-_gui_out=$(EDA_ROOT="$ROOT" "$ROOT/bin/eda-gui" 2>&1)
-assert_eq "2" "$?" "eda-gui: no args rc"
-_gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" "$ROOT/bin/eda-gui" --module '../x' virtuoso 2>&1)
-assert_eq "2" "$?" "eda-gui: invalid module rc"
-assert_contains "Invalid module name" "$_gui_out" "eda-gui: invalid module message"
+# GUI 应用静默忽略 LSF 专有选项
+rm -f "$GUI_ARGV"
+_gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-run" --cpu 0 --queue '../bad' --profile 'a b' --memory bad --job-name x --log-dir /nonexistent virtuoso --flag 2>&1)
+assert_eq "0" "$?" "eda-run gui: batch options ignored rc"
+assert_contains "ARG=[--flag]" "$(cat "$GUI_ARGV" 2>/dev/null)" "eda-run gui: batch options argv"
+
+# --dry-run 打印本地启动计划且不执行 GUI
+rm -f "$GUI_ARGV"
+_gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-run" --dry-run --cpu 8 virtuoso --flag 2>&1)
+assert_eq "0" "$?" "eda-run gui: dry-run rc"
+assert_contains "Launch          : local GUI (not LSF)" "$_gui_out" "eda-run gui: dry-run launch"
+assert_contains "Application     : virtuoso" "$_gui_out" "eda-run gui: dry-run app"
+assert_contains "Command         : $GUI_BIN/virtuoso" "$_gui_out" "eda-run gui: dry-run command"
+assert_contains "DISPLAY         : :99" "$_gui_out" "eda-run gui: dry-run display"
+assert_contains "Exec            : '$GUI_BIN/virtuoso' '--flag'" "$_gui_out" "eda-run gui: dry-run exec"
+[ ! -e "$GUI_ARGV" ] && pass "eda-run gui: dry-run does not launch" || fail "eda-run gui: dry-run does not launch"
+
+# 未知命令按批处理路径处理
+_gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" "$ROOT/bin/eda-run" --dry-run no_such_gui 2>&1)
+assert_eq "1" "$?" "eda-run gui: unknown command rc"
+assert_contains "Command not found in PATH" "$_gui_out" "eda-run gui: unknown command message"
+
+# 参数错误
+_gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" "$ROOT/bin/eda-run" --module '../x' virtuoso 2>&1)
+assert_eq "2" "$?" "eda-run gui: invalid module rc"
+assert_contains "Invalid module name" "$_gui_out" "eda-run gui: invalid module message"
 
 # 未设置 DISPLAY 且无 ETX 会话 → 报错
 GUI_NOPS="$TMP_ROOT/gui-nops"
 mkdir -p "$GUI_NOPS"
 printf '#!/bin/sh\nexit 0\n' > "$GUI_NOPS/ps"
 chmod +x "$GUI_NOPS/ps"
-_gui_out=$(env -i PATH="$GUI_BIN:$GUI_NOPS:/usr/bin:/bin" EDA_ROOT="$ROOT" "$ROOT/bin/eda-gui" virtuoso 2>&1)
-assert_eq "1" "$?" "eda-gui: missing display rc"
-assert_contains "DISPLAY is not set" "$_gui_out" "eda-gui: missing display message"
+_gui_out=$(env -i PATH="$GUI_BIN:$GUI_NOPS:/usr/bin:/bin" EDA_ROOT="$ROOT" "$ROOT/bin/eda-run" virtuoso 2>&1)
+assert_eq "1" "$?" "eda-run gui: missing display rc"
+assert_contains "DISPLAY is not set" "$_gui_out" "eda-run gui: missing display message"
 
 # 未设置 DISPLAY 但检测到 ETX 会话 → 自动导出 DISPLAY
 GUI_ETXPS="$TMP_ROOT/gui-etxps"
@@ -407,41 +427,41 @@ mkdir -p "$GUI_ETXPS"
 printf '#!/bin/sh\necho "/opt/etxcn/runtime/packages/etxproxy a:7"\n' > "$GUI_ETXPS/ps"
 chmod +x "$GUI_ETXPS/ps"
 rm -f "$GUI_ARGV"
-_gui_out=$(env -i PATH="$GUI_BIN:$GUI_ETXPS:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-gui" verdi autoarg 2>&1)
-assert_eq "0" "$?" "eda-gui: ETX display auto-detect rc"
-assert_contains "DISPLAY: :7 (auto-detected from ETX session)" "$_gui_out" "eda-gui: ETX display notice"
-assert_contains "DISPLAY=:7" "$(cat "$GUI_ARGV" 2>/dev/null)" "eda-gui: ETX display exported"
+_gui_out=$(env -i PATH="$GUI_BIN:$GUI_ETXPS:/usr/bin:/bin" EDA_ROOT="$ROOT" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-run" verdi autoarg 2>&1)
+assert_eq "0" "$?" "eda-run gui: ETX display auto-detect rc"
+assert_contains "DISPLAY: :7 (auto-detected from ETX session)" "$_gui_out" "eda-run gui: ETX display notice"
+assert_contains "DISPLAY=:7" "$(cat "$GUI_ARGV" 2>/dev/null)" "eda-run gui: ETX display exported"
 
-# --module 显式覆盖 + 环境 EDA_JOB_TYPE=batch 不阻止 GUI
+# --module 显式覆盖；环境 EDA_JOB_TYPE=batch 不再改变 GUI 分派
 rm -f "$GUI_ARGV"
-_gui_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_JOB_TYPE=batch EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-gui" --module synopsys/verdi/n-2017.12-sp2 verdi arg1 2>&1)
-assert_eq "0" "$?" "eda-gui: --module selected rc"
-assert_contains "synopsys/verdi/n-2017.12-sp2 (selected)" "$_gui_out" "eda-gui: --module selected message"
-assert_contains "Command: $ALL_AUTO_BIN/verdi" "$_gui_out" "eda-gui: --module command"
+_gui_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_JOB_TYPE=batch EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-run" --module synopsys/verdi/n-2017.12-sp2 verdi arg1 2>&1)
+assert_eq "0" "$?" "eda-run gui: --module selected rc"
+assert_contains "synopsys/verdi/n-2017.12-sp2 (selected)" "$_gui_out" "eda-run gui: --module selected message"
+assert_contains "Command: $ALL_AUTO_BIN/verdi" "$_gui_out" "eda-run gui: --module command"
+case "$_gui_out" in *"LSF Application"*) fail "eda-run gui: env override ignored" ;; *) pass "eda-run gui: env override ignored" ;; esac
 
 # -- 结束选项解析
 rm -f "$GUI_ARGV"
-_gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-gui" -- virtuoso --flag 2>&1)
-assert_eq "0" "$?" "eda-gui: -- separator rc"
-assert_contains "ARG=[--flag]" "$(cat "$GUI_ARGV" 2>/dev/null)" "eda-gui: -- separator argv"
+_gui_out=$(env -i PATH="$GUI_BIN:/usr/bin:/bin" EDA_ROOT="$ROOT" DISPLAY=":99" EDA_TEST_ARGFILE="$GUI_ARGV" "$ROOT/bin/eda-run" -- virtuoso --flag 2>&1)
+assert_eq "0" "$?" "eda-run gui: -- separator rc"
+assert_contains "ARG=[--flag]" "$(cat "$GUI_ARGV" 2>/dev/null)" "eda-run gui: -- separator argv"
 
-# GUI 命令在 eda-run / eda-interactive 命令模式中提前拦截，不自动加载 module
+# eda-gui 已删除
+[ ! -e "$ROOT/bin/eda-gui" ] && pass "eda-run gui: eda-gui removed" || fail "eda-run gui: eda-gui removed"
+
+# GUI 命令在 eda-interactive 命令模式中提前拦截，不自动加载 module
 for _gc in virtuoso verdi vmanager wv simvision; do
-    _early_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" EDA_LOG_DIR="$TMP_ROOT/logs" "$ROOT/bin/eda-run" --dry-run "$_gc" 2>&1)
-    assert_eq "1" "$?" "eda-run: GUI early block rc ($_gc)"
-    assert_contains "eda-gui" "$_early_out" "eda-run: GUI block hints eda-gui ($_gc)"
-    case "$_early_out" in
-        *"(auto-loaded)"*|*"(selected)"*) fail "eda-run: GUI blocked before module load ($_gc)" ;;
-        *) pass "eda-run: GUI blocked before module load ($_gc)" ;;
-    esac
     _early_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- "$_gc" arg 2>&1)
     assert_eq "1" "$?" "eda-interactive: GUI early block rc ($_gc)"
-    assert_contains "eda-gui" "$_early_out" "eda-interactive: GUI block hints eda-gui ($_gc)"
+    assert_contains "eda-run" "$_early_out" "eda-interactive: GUI block hints eda-run ($_gc)"
     case "$_early_out" in
         *"(auto-loaded)"*|*"(selected)"*) fail "eda-interactive: GUI blocked before module load ($_gc)" ;;
         *) pass "eda-interactive: GUI blocked before module load ($_gc)" ;;
     esac
 done
+_early_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" EDA_JOB_TYPE=batch "$ROOT/bin/eda-interactive" -- verdi arg 2>&1)
+assert_eq "1" "$?" "eda-interactive: env override still blocks GUI"
+assert_contains "is a GUI application" "$_early_out" "eda-interactive: env override block message"
 
 # 5. eda-run --dry-run（假 bsub）
 FAKEBIN="$TMP_ROOT/bin"
@@ -476,11 +496,14 @@ assert_contains "-J job.sh" "$submit_out" "eda-submit: job name"
 assert_contains "$TMP_ROOT/submit-logs/job.sh.%J.out" "$submit_out" "eda-submit: out log"
 assert_contains "$TMP_ROOT/submit-logs/job.sh.%J.err" "$submit_out" "eda-submit: err log"
 
-# 7. GUI 作业保护
-gui_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=virtuoso "$ROOT/bin/eda-run" --dry-run --job-name guidemo --log-dir "$TMP_ROOT/logs" virtuoso 2>&1)
+# 7. GUI 上下文保护：未解析到 GUI 命令时，当前 EDA_APP 为 GUI 应用仍禁止提交
+gui_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=virtuoso DISPLAY=":99" "$ROOT/bin/eda-run" --dry-run --job-name guidemo --log-dir "$TMP_ROOT/logs" /bin/echo hi 2>&1)
 gui_rc=$?
 assert_eq "1" "$gui_rc" "eda-run: GUI guard exit code"
 assert_contains "GUI application" "$gui_out" "eda-run: GUI guard message"
+assert_contains "eda-run" "$gui_out" "eda-run: GUI guard hints eda-run"
+gui_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=virtuoso EDA_JOB_TYPE=batch DISPLAY=":99" "$ROOT/bin/eda-run" --dry-run /bin/echo hi 2>&1)
+assert_eq "1" "$?" "eda-run: GUI guard ignores env override"
 
 # 8. eda-cancel 参数校验
 cancel_out=$(EDA_ROOT="$ROOT" "$ROOT/bin/eda-cancel" abc 2>&1)
@@ -1073,6 +1096,7 @@ gui_sub_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/ed
 gui_sub_rc=$?
 assert_eq "1" "$gui_sub_rc" "submit: GUI guard exit code"
 assert_contains "GUI application" "$gui_sub_out" "submit: GUI guard message"
+assert_contains "eda-run" "$gui_sub_out" "submit: GUI guard hints eda-run"
 
 # 脚本不存在
 miss_sub_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=spectre "$ROOT/bin/eda-submit" "$TMP_ROOT/no-such-job.sh" 2>&1)
@@ -1224,6 +1248,7 @@ int_gui_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" EDA_APP=verdi "$ROOT/bin/ed
 int_gui_rc=$?
 assert_eq "1" "$int_gui_rc" "interactive: GUI command blocked"
 assert_contains "GUI application" "$int_gui_out" "interactive: GUI message"
+assert_contains "eda-run" "$int_gui_out" "interactive: GUI hints eda-run"
 # 无 -- 时行为不变（shell 模式）；显式 SHELL 保证确定性
 int_shell_out=$(PATH="$FAKEBIN:$PATH" EDA_ROOT="$ROOT" SHELL=/bin/bash "$ROOT/bin/eda-interactive" 2>&1)
 assert_contains "-Is" "$int_shell_out" "interactive: shell mode unchanged"
@@ -2315,33 +2340,14 @@ EOF
             fi
         ' bash "$COMP_FILE" "$@"
     }
-    comp_gui_reply() {
-        _EDA_CWORD=$1
-        shift
-        PATH="$comp_bin:$PATH" EDA_ROOT="$ROOT" _EDA_CWORD="$_EDA_CWORD" bash -c '
-            . "$1"
-            shift
-            COMP_WORDS=("$@")
-            COMP_CWORD=$_EDA_CWORD
-            _eda_gui
-            if [ "${#COMPREPLY[@]}" -gt 0 ]; then
-                printf "%s\n" "${COMPREPLY[@]}"
-            fi
-        ' bash "$COMP_FILE" "$@"
-    }
-
     comp_out=$(comp_reply 1 eda-run sp)
     assert_contains "spectre" "$comp_out" "completion: app command prefix"
     comp_out=$(comp_reply 1 eda-run sim)
     assert_contains "simv" "$comp_out" "completion: second command alias"
     comp_out=$(comp_reply 1 eda-run virt)
-    case "$comp_out" in *virtuoso*) fail "completion: eda-run excludes gui command" ;; *) pass "completion: eda-run excludes gui command" ;; esac
-    comp_out=$(comp_gui_reply 1 eda-gui virt)
-    assert_contains "virtuoso" "$comp_out" "completion: eda-gui suggests gui command"
-    comp_out=$(comp_gui_reply 1 eda-gui spec)
-    case "$comp_out" in *spectre*) fail "completion: eda-gui excludes batch command" ;; *) pass "completion: eda-gui excludes batch command" ;; esac
-    comp_out=$(comp_gui_reply 1 eda-gui --)
-    assert_contains "--module" "$comp_out" "completion: eda-gui option prefix"
+    assert_contains "virtuoso" "$comp_out" "completion: eda-run includes gui command"
+    comp_out=$(comp_reply 1 eda-run --mod)
+    assert_contains "--module" "$comp_out" "completion: eda-run module option"
     comp_out=$(comp_reply 1 eda-run --pro)
     assert_contains "--profile" "$comp_out" "completion: option prefix"
     comp_out=$(comp_reply 2 eda-run --profile sp)
@@ -2362,8 +2368,8 @@ EOF
     # 交互 Bash 加载 profile.d 后应注册补全
     comp_load=$(EDA_ROOT="$ROOT" bash --norc -i -c '. "$1/etc/profile.d/eda.sh"; complete -p eda-run' bash "$ROOT" 2>/dev/null)
     assert_contains "_eda_run" "$comp_load" "completion: registered by profile.d"
-    comp_load=$(EDA_ROOT="$ROOT" bash --norc -i -c '. "$1/etc/profile.d/eda.sh"; complete -p eda-gui' bash "$ROOT" 2>/dev/null)
-    assert_contains "_eda_gui" "$comp_load" "completion: eda-gui registered by profile.d"
+    comp_gone=$(EDA_ROOT="$ROOT" bash --norc -i -c '. "$1/etc/profile.d/eda.sh"; complete -p eda-gui' bash "$ROOT" 2>/dev/null)
+    assert_eq "" "$comp_gone" "completion: eda-gui not registered by profile.d"
 
     # 25.1 tcsh 补全：通过 eda-complete.bash 复用 eda.bash 的候选逻辑
     COMP_HELPER="$ROOT/etc/completions/eda-complete.bash"
@@ -2395,10 +2401,10 @@ EOF
     assert_contains "normal" "$comp_out" "completion-tcsh: queue values"
     comp_out=$(comp_tcsh_reply "eda-run spectre in")
     assert_contains "input.scs" "$comp_out" "completion-tcsh: file fallback after command"
-    comp_out=$(comp_tcsh_reply "eda-gui virt" gui)
-    assert_contains "virtuoso" "$comp_out" "completion-tcsh: eda-gui command"
-    comp_out=$(comp_tcsh_reply "eda-gui spec" gui)
-    case "$comp_out" in *spectre*) fail "completion-tcsh: eda-gui excludes batch command" ;; *) pass "completion-tcsh: eda-gui excludes batch command" ;; esac
+    comp_out=$(comp_tcsh_reply "eda-run virt")
+    assert_contains "virtuoso" "$comp_out" "completion-tcsh: eda-run gui command"
+    comp_out=$(comp_tcsh_reply "eda-run spec")
+    assert_contains "spectre" "$comp_out" "completion-tcsh: eda-run batch command"
 
     if command -v tcsh >/dev/null 2>&1; then
         comp_load=$(tcsh -f -c "setenv EDA_ROOT '$ROOT'; source '$COMP_TCSH'; complete eda-run" 2>/dev/null)
