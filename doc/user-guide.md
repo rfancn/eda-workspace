@@ -202,9 +202,77 @@ GUI 路径参数：
 - `DISPLAY` 已设置时直接使用；未设置时自动探测当前用户正在运行的 ETX 会话显示（如 `:2`）并导出 `DISPLAY`；两者都没有时报错并提示在 ETX 桌面终端中运行或使用 SSH X11 转发。
 - 直接 `exec` 目标命令，参数原样透传；需要终端立即返回时在命令后加 `&`。
 - 输出 `Module:` / `Command:` / 自动探测的 `DISPLAY:` 到 stderr，不污染应用标准输出。
-
-Virtuoso GUI 本身仍在 ETX/X11 桌面（登录节点）运行；ADE 仿真默认通过 LSF 分布式处理后端提交到计算节点，不需要用户在 ADE 界面手动选择分布式模式。站点配置位于 `site/cadence/cdssetup/.cdsenv`（默认 `hostMode=distributed`、`autoJobSubmit=t`、队列 `normal`、4 个并行处理器），由 Virtuoso 模块通过 `CDS_SITE` / `CDS_LOAD_ENV=CSF` 与 `LBS_BASE_SYSTEM=LBS_LSF` 自动加载。
 - Bash 与 tcsh 补全：`eda-run` 同时补全批处理与 GUI 应用命令。
+
+### 4.2 Virtuoso ADE 仿真自动提交到计算节点
+
+Virtuoso GUI 本身仍运行在登录节点的 ETX/X11 桌面；ADE 中触发的仿真默认通过 Cadence 分布式处理（DP）调用 LSF 提交到计算节点，用户点击 Run 即可，无需在 ADE 界面手动切换 Host Mode 或填写 Job Submit 表单。
+
+#### 站点配置文件
+
+| 文件 | 作用 |
+| --- | --- |
+| `site/cadence/cdssetup/.cdsenv` | ADE（`asimenv`）站点默认环境值 |
+| `site/cadence/cdssetup/csfLookupConfig` | 告诉 Cadence 通过 CSF 机制查找 `.cdsenv`（内容为 `INCLUDE .cdsenv`） |
+
+`site/cadence/cdssetup/.cdsenv` 默认内容：
+
+```text
+asimenv.startup hostMode string "distributed" nil
+asimenv.distributed autoJobSubmit boolean t nil
+asimenv.distributed queueName string "normal" nil
+asimenv.distributed lsfNoOfProcessors string "4" nil
+asimenv.distributed selectLsfNoOfProcessors boolean t nil
+asimenv.distributed remoteShell string "ssh" nil
+```
+
+| 配置项 | 含义 |
+| --- | --- |
+| `hostMode=distributed` | ADE 默认进入分布式处理模式，不在登录节点本地仿真 |
+| `autoJobSubmit=t` | 点击 Run 时自动提交，不弹出 Job Submit 表单 |
+| `queueName=normal` | 提交到 LSF `normal` 队列（当前集群没有 `eda_virtuoso` 队列） |
+| `lsfNoOfProcessors=4` + `selectLsfNoOfProcessors=t` | 默认申请 4 个并行处理器 |
+| `remoteShell=ssh` | 远程连接使用 SSH（节点未安装 `rsh`） |
+
+如果站点新建了专用 LSF 队列（例如 `eda_virtuoso`），只需修改 `queueName` 的值并同步到 `/shared/eda/site/cadence/cdssetup/.cdsenv`，无需修改 modulefile。
+
+#### 环境变量与加载流程
+
+Virtuoso module（`cadence/virtuoso/ic06.18.140`）自动设置：
+
+| 环境变量 | 值 | 作用 |
+| --- | --- | --- |
+| `LBS_BASE_SYSTEM` | `LBS_LSF` | 指定 ADE 分布式处理使用 LSF 后端 |
+| `CDS_SITE` | `$EDA_ROOT/site/cadence` | Cadence 站点配置根目录 |
+| `CDS_LOAD_ENV` | `CSF` | 通过 CSF 机制查找 `.cdsenv` |
+
+加载顺序：
+
+```text
+启动 Virtuoso
+  → CDS_SITE 指向 /shared/eda/site/cadence
+  → CDS_LOAD_ENV=CSF 启用 CSF 查找
+  → 找到 $CDS_SITE/cdssetup/csfLookupConfig（INCLUDE .cdsenv）
+  → 加载 $CDS_SITE/cdssetup/.cdsenv 的站点默认值
+  → LBS_BASE_SYSTEM=LBS_LSF 使 ADE DP 使用 LSF
+  → 点击 Run 时通过 bsub 提交到计算节点
+```
+
+#### 使用与检查
+
+启动方式保持不变：
+
+```sh
+eda-run virtuoso
+# 或
+module load cadence/virtuoso/ic06.18.140
+virtuoso &
+```
+
+- 已经打开的 Virtuoso 需重启，新的 module 环境变量和 `.cdsenv` 才会生效。
+- 提交后在终端可用 `eda-jobs` 或 `bjobs` 查看 LSF 作业；作业输出和仿真结果位于共享工作目录（如 `/shared/workspace` 或用户的 NFS 主目录），计算节点需可访问同一目录。
+- 可在 CIW 中执行 `envGetVal("asimenv.startup" "hostMode")` 确认值为 `distributed`，执行 `envGetVal("asimenv.distributed" "autoJobSubmit")` 确认值为 `t`。
+- 个人 `~/.cdsenv` 按 Cadence 原生优先级覆盖站点默认值；需要临时调整时也可在 Virtuoso 的 Options – Cdsenv Editor 中修改。
 
 `eda-interactive` 同样支持 `--memory N`（单位 G，只填数字，如 `--memory 8` 表示 8G）覆盖 Application Profile 的默认内存请求。`--module` 用于加载软件 module，与内存无关。
 

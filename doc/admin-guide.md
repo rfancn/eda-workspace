@@ -593,6 +593,7 @@ chmod -R g+w,o-w /shared/eda/etc/eda.conf /shared/eda/etc/apps.d /shared/eda/sit
 ```text
 /shared/eda/site/
 ├── env.sh / env.csh        # 站点全局环境变量（license 服务器等）
+├── cadence/                # Cadence 站点配置（cdssetup/csfLookupConfig、.cdsenv）
 └── modulefiles/            # 与包内 modulefiles 路径镜像，同名遮蔽
 ```
 
