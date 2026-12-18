@@ -42,20 +42,18 @@ eda_write_profile() {
         return 1
     fi
 
-    _tmp_sh=$(mktemp "$_pdir/.eda.sh.XXXXXX") || { rm -rf "$_tmp_snap"; echo "ERROR: Failed to create temp profile" >&2; return 1; }
-    if ! sed -e "s|@EDA_ROOT@|$_eda_root|g" -e "s|@LOCAL_DIR@|$_local_dir|g" > "$_tmp_sh" <<'EOF'
+    # 手动加载脚本（供 root 等跳过登录初始化的账户 source）
+    if ! sed -e "s|@EDA_ROOT@|$_eda_root|g" -e "s|@LOCAL_DIR@|$_local_dir|g" > "$_tmp_snap/load.sh" <<'EOF'
 #!/bin/sh
 # 由 eda-workspace install.sh 生成；升级请重新执行 install.sh environment
-# root 登录不初始化 EDA/LSF，避免 NFS/autofs 故障阻塞 root 排障登录
-if [ "$(id -u)" -eq 0 ]; then
-    return 0
-fi
+# 手动加载 LSF/EDA 本地快照环境（root 等跳过登录初始化的账户可直接 source）
+# 用法: . @LOCAL_DIR@/load.sh
 if [ -z "${EDA_ROOT:-}" ]; then
     EDA_ROOT='@EDA_ROOT@'
 fi
 export EDA_ROOT
 
-# 以下文件为安装时复制的本地快照，登录阶段不访问 NFS
+# 以下文件为安装时复制的本地快照，不访问 NFS
 _EDA_LOCAL_ENV_DIR='@LOCAL_DIR@'
 
 # LSF 环境（本地快照）
@@ -70,20 +68,18 @@ fi
 unset _EDA_LOCAL_ENV_DIR
 EOF
     then
-        rm -f "$_tmp_sh"
         rm -rf "$_tmp_snap"
-        echo "ERROR: Failed to generate $_pdir/eda.sh" >&2
+        echo "ERROR: Failed to generate $_local_dir/load.sh" >&2
         return 1
     fi
 
-    _tmp_csh=$(mktemp "$_pdir/.eda.csh.XXXXXX") || { rm -f "$_tmp_sh"; rm -rf "$_tmp_snap"; echo "ERROR: Failed to create temp profile" >&2; return 1; }
-    if ! sed -e "s|@EDA_ROOT@|$_eda_root|g" -e "s|@LOCAL_DIR@|$_local_dir|g" > "$_tmp_csh" <<'EOF'
+    if ! sed -e "s|@EDA_ROOT@|$_eda_root|g" -e "s|@LOCAL_DIR@|$_local_dir|g" > "$_tmp_snap/load.csh" <<'EOF'
 # 由 eda-workspace install.sh 生成；升级请重新执行 install.sh environment
-# root 登录不初始化 EDA/LSF，避免 NFS/autofs 故障阻塞 root 排障登录
-if ( `id -u` != 0 ) then
+# 手动加载 LSF/EDA 本地快照环境（root 等跳过登录初始化的账户可直接 source）
+# 用法: source @LOCAL_DIR@/load.csh
 if ( ! $?EDA_ROOT ) setenv EDA_ROOT '@EDA_ROOT@'
 
-# 以下文件为安装时复制的本地快照，登录阶段不访问 NFS
+# 以下文件为安装时复制的本地快照，不访问 NFS
 set _EDA_LOCAL_ENV_DIR = '@LOCAL_DIR@'
 
 # LSF 环境（本地快照）
@@ -94,6 +90,45 @@ endif
 # EDA 环境（本地快照）
 if ( -r "$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.csh" ) then
     source "$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.csh"
+endif
+unset _EDA_LOCAL_ENV_DIR
+EOF
+    then
+        rm -rf "$_tmp_snap"
+        echo "ERROR: Failed to generate $_local_dir/load.csh" >&2
+        return 1
+    fi
+    chmod 644 "$_tmp_snap/load.sh" "$_tmp_snap/load.csh" || { rm -rf "$_tmp_snap"; return 1; }
+
+    _tmp_sh=$(mktemp "$_pdir/.eda.sh.XXXXXX") || { rm -rf "$_tmp_snap"; echo "ERROR: Failed to create temp profile" >&2; return 1; }
+    if ! sed -e "s|@LOCAL_DIR@|$_local_dir|g" > "$_tmp_sh" <<'EOF'
+#!/bin/sh
+# 由 eda-workspace install.sh 生成；升级请重新执行 install.sh environment
+# root 登录不初始化 EDA/LSF，避免 NFS/autofs 故障阻塞 root 排障登录
+if [ "$(id -u)" -eq 0 ]; then
+    return 0
+fi
+_EDA_LOCAL_ENV_DIR='@LOCAL_DIR@'
+if [ -r "$_EDA_LOCAL_ENV_DIR/load.sh" ]; then
+    . "$_EDA_LOCAL_ENV_DIR/load.sh"
+fi
+unset _EDA_LOCAL_ENV_DIR
+EOF
+    then
+        rm -f "$_tmp_sh"
+        rm -rf "$_tmp_snap"
+        echo "ERROR: Failed to generate $_pdir/eda.sh" >&2
+        return 1
+    fi
+
+    _tmp_csh=$(mktemp "$_pdir/.eda.csh.XXXXXX") || { rm -f "$_tmp_sh"; rm -rf "$_tmp_snap"; echo "ERROR: Failed to create temp profile" >&2; return 1; }
+    if ! sed -e "s|@LOCAL_DIR@|$_local_dir|g" > "$_tmp_csh" <<'EOF'
+# 由 eda-workspace install.sh 生成；升级请重新执行 install.sh environment
+# root 登录不初始化 EDA/LSF，避免 NFS/autofs 故障阻塞 root 排障登录
+if ( `id -u` != 0 ) then
+set _EDA_LOCAL_ENV_DIR = '@LOCAL_DIR@'
+if ( -r "$_EDA_LOCAL_ENV_DIR/load.csh" ) then
+    source "$_EDA_LOCAL_ENV_DIR/load.csh"
 endif
 unset _EDA_LOCAL_ENV_DIR
 endif

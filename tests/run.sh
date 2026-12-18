@@ -2212,28 +2212,43 @@ else
     fail "profile: generated eda.sh/eda.csh"
 fi
 if sh -n "$PROF_DIR/eda.sh" 2>/dev/null; then pass "profile: eda.sh syntax"; else fail "profile: eda.sh syntax"; fi
-assert_contains "EDA_ROOT='$PROF_EDA'" "$(cat "$PROF_DIR/eda.sh")" "profile: EDA_ROOT embedded"
-assert_contains "_EDA_LOCAL_ENV_DIR='$PROF_DIR/eda.d'" "$(cat "$PROF_DIR/eda.sh")" "profile: sh local snapshot dir embedded"
-assert_contains '$_EDA_LOCAL_ENV_DIR/profile.lsf' "$(cat "$PROF_DIR/eda.sh")" "profile: LSF snapshot referenced"
-assert_contains '$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.sh' "$(cat "$PROF_DIR/eda.sh")" "profile: local package profile referenced"
-assert_contains "_EDA_LOCAL_ENV_DIR = '$PROF_DIR/eda.d'" "$(cat "$PROF_DIR/eda.csh")" "profile: csh local snapshot dir embedded"
-assert_contains '$_EDA_LOCAL_ENV_DIR/cshrc.lsf' "$(cat "$PROF_DIR/eda.csh")" "profile: csh LSF snapshot referenced"
-assert_contains '$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.csh' "$(cat "$PROF_DIR/eda.csh")" "profile: csh local package profile referenced"
+if [ -f "$PROF_DIR/eda.d/load.sh" ] && [ -f "$PROF_DIR/eda.d/load.csh" ]; then
+    pass "profile: generated load.sh/load.csh"
+else
+    fail "profile: generated load.sh/load.csh"
+fi
+if sh -n "$PROF_DIR/eda.d/load.sh" 2>/dev/null; then pass "profile: load.sh syntax"; else fail "profile: load.sh syntax"; fi
+assert_contains "EDA_ROOT='$PROF_EDA'" "$(cat "$PROF_DIR/eda.d/load.sh")" "profile: EDA_ROOT embedded"
+assert_contains "_EDA_LOCAL_ENV_DIR='$PROF_DIR/eda.d'" "$(cat "$PROF_DIR/eda.d/load.sh")" "profile: sh local snapshot dir embedded"
+assert_contains '$_EDA_LOCAL_ENV_DIR/profile.lsf' "$(cat "$PROF_DIR/eda.d/load.sh")" "profile: LSF snapshot referenced"
+assert_contains '$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.sh' "$(cat "$PROF_DIR/eda.d/load.sh")" "profile: local package profile referenced"
+assert_contains "_EDA_LOCAL_ENV_DIR='$PROF_DIR/eda.d'" "$(cat "$PROF_DIR/eda.sh")" "profile: sh login script references snapshot dir"
+assert_contains '$_EDA_LOCAL_ENV_DIR/load.sh' "$(cat "$PROF_DIR/eda.sh")" "profile: sh login script delegates to load.sh"
+assert_contains "EDA_ROOT '$PROF_EDA'" "$(cat "$PROF_DIR/eda.d/load.csh")" "profile: csh EDA_ROOT embedded"
+assert_contains "_EDA_LOCAL_ENV_DIR = '$PROF_DIR/eda.d'" "$(cat "$PROF_DIR/eda.d/load.csh")" "profile: csh local snapshot dir embedded"
+assert_contains '$_EDA_LOCAL_ENV_DIR/cshrc.lsf' "$(cat "$PROF_DIR/eda.d/load.csh")" "profile: csh LSF snapshot referenced"
+assert_contains '$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.csh' "$(cat "$PROF_DIR/eda.d/load.csh")" "profile: csh local package profile referenced"
+assert_contains "_EDA_LOCAL_ENV_DIR = '$PROF_DIR/eda.d'" "$(cat "$PROF_DIR/eda.csh")" "profile: csh login script references snapshot dir"
+assert_contains '$_EDA_LOCAL_ENV_DIR/load.csh' "$(cat "$PROF_DIR/eda.csh")" "profile: csh login script delegates to load.csh"
 assert_eq "export LSF_MARKER=fake-lsf-sh" "$(cat "$PROF_DIR/eda.d/profile.lsf")" "profile: LSF sh snapshot copied"
 assert_eq "setenv LSF_MARKER fake-lsf-csh" "$(cat "$PROF_DIR/eda.d/cshrc.lsf")" "profile: LSF csh snapshot copied"
 assert_contains "export SITE_SAW_LSF" "$(cat "$PROF_DIR/eda.d/site/env.sh")" "profile: site env snapshot copied"
 if [ -r "$PROF_DIR/eda.d/etc/completions/eda.bash" ]; then pass "profile: completion snapshot copied"; else fail "profile: completion snapshot copied"; fi
 
-# 生成的登录脚本不得引用 NFS 路径
+# 生成的登录/加载脚本不得引用 NFS 路径
 for _needle in "$PROF_LSF/conf/profile.lsf" "$PROF_EDA/etc/profile.d/eda.sh" "$PROF_EDA/site/env.sh" "$PROF_EDA/etc/completions"; do
-    case "$(cat "$PROF_DIR/eda.sh")" in
-        *"$_needle"*) fail "profile: sh login script avoids NFS ($_needle)" ;;
-        *) pass "profile: sh login script avoids NFS ($_needle)" ;;
-    esac
-    case "$(cat "$PROF_DIR/eda.csh")" in
-        *"$_needle"*) fail "profile: csh login script avoids NFS ($_needle)" ;;
-        *) pass "profile: csh login script avoids NFS ($_needle)" ;;
-    esac
+    for _script in "$PROF_DIR/eda.sh" "$PROF_DIR/eda.d/load.sh"; do
+        case "$(cat "$_script")" in
+            *"$_needle"*) fail "profile: ${_script#$PROF_DIR/} avoids NFS ($_needle)" ;;
+            *) pass "profile: ${_script#$PROF_DIR/} avoids NFS ($_needle)" ;;
+        esac
+    done
+    for _script in "$PROF_DIR/eda.csh" "$PROF_DIR/eda.d/load.csh"; do
+        case "$(cat "$_script")" in
+            *"$_needle"*) fail "profile: ${_script#$PROF_DIR/} avoids NFS ($_needle)" ;;
+            *) pass "profile: ${_script#$PROF_DIR/} avoids NFS ($_needle)" ;;
+        esac
+    done
 done
 
 # 用可控 id 模拟 root / 非 root，避免测试宿主机身份影响结果
@@ -2251,6 +2266,10 @@ assert_eq "$PROF_EDA|fake-lsf-sh|fake-lsf-sh|$PROF_EDA/site/modulefiles:$PROF_ED
 # root 登录直接跳过，不初始化任何 EDA/LSF 环境
 root_prof_env=$(env -i PATH="$PROF_FAKE_ID_ROOT:/usr/bin:/bin" MODULEPATH=/existing sh -c '. "$1"; printf "%s|%s|%s" "${EDA_ROOT:-}" "${LSF_MARKER:-}" "$MODULEPATH"' sh "$PROF_DIR/eda.sh")
 assert_eq "||/existing" "$root_prof_env" "profile: sh root login skipped"
+
+# root 可手动 source 本地加载脚本，初始化 LSF/EDA 环境
+root_load_env=$(env -i PATH="$PROF_FAKE_ID_ROOT:/usr/bin:/bin" MODULEPATH=/existing sh -c '. "$1"; printf "%s|%s|%s|%s" "$EDA_ROOT" "$LSF_MARKER" "$SITE_SAW_LSF" "$MODULEPATH"' sh "$PROF_DIR/eda.d/load.sh")
+assert_eq "$PROF_EDA|fake-lsf-sh|fake-lsf-sh|$PROF_EDA/site/modulefiles:$PROF_EDA/modulefiles:/existing" "$root_load_env" "profile: sh root manual load"
 
 # 旧 lsf.sh/lsf.csh 备份并停用
 set -- "$PROF_DIR"/lsf.sh.bak.*
@@ -2279,6 +2298,13 @@ echo "\$?EDA_ROOT|\$?LSF_MARKER|\$MODULEPATH"
 EOF
 )
     assert_eq "0|0|/existing" "$root_csh_env" "profile: csh root login skipped"
+
+    root_csh_load=$(env -i PATH="$PROF_FAKE_ID_ROOT:/usr/bin:/bin" MODULEPATH=/existing csh -f <<EOF
+source "$PROF_DIR/eda.d/load.csh"
+echo "\$EDA_ROOT|\$LSF_MARKER|\$SITE_SAW_LSF|\$MODULEPATH"
+EOF
+)
+    assert_eq "$PROF_EDA|fake-lsf-csh|fake-lsf-csh|$PROF_EDA/site/modulefiles:$PROF_EDA/modulefiles:/existing" "$root_csh_load" "profile: csh root manual load"
 fi
 
 # 生成目录不存在 / 非法 root 拒绝

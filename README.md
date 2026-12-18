@@ -15,7 +15,7 @@
 - 提交审计：`$EDA_LOG_DIR/.eda-submit.log`（best-effort，不阻塞提交）
 - `site/` 站点定制层：全局环境变量 + 同名 modulefile 遮蔽/扩展
 - 内置全部应用的 LSF Application Profile，`install.sh` 默认幂等接入 `#INCLUDE`（也可 `install.sh lsf-apps` 单独执行）
-- 默认生成 `/etc/profile.d` 登录脚本（含 LSF 初始化与本地快照，登录阶段不访问 NFS，root 登录跳过），用户不需要手动 `module use`（也可 `install.sh environment` 单独执行）
+- 默认生成 `/etc/profile.d` 登录脚本（含 LSF 初始化与本地快照，登录阶段不访问 NFS，root 登录跳过；root 可 `. /etc/profile.d/eda.d/load.sh` 手动初始化），用户不需要手动 `module use`（也可 `install.sh environment` 单独执行）
 - GUI 应用（Virtuoso、Verdi、vManager、WaveView、SimVision）直接通过 `eda-run` 在本地 ETX/X11 桌面启动（按 `EDA_JOB_TYPE` 自动分派，不经过 LSF），`eda-submit` / `eda-interactive --` 默认阻止批处理提交
 - 内置安装脚本、测试和完整的用户/管理员文档
 
@@ -55,7 +55,7 @@ sudo ./install.sh --prefix /shared/eda
 
 不带选项时默认执行两步（均幂等）：
 
-- 生成 `/etc/profile.d/eda.sh`、`eda.csh`：安装完成后依次提示输入 `LSF_ROOT`（默认从 `LSF_ENVDIR` 推导，否则 `/opt/lsf`）和 `EDA_ROOT`（默认等于 `--prefix`）；安装时把 LSF profile、包内 profile、`site/env` 与补全复制到本地 `/etc/profile.d/eda.d/`，登录脚本只读取本地快照（登录阶段不访问 NFS/autofs），且 root 登录直接跳过。原有的 `/etc/profile.d/lsf.sh`、`lsf.csh` 会备份为 `.bak.<时间戳>` 后停用。非交互安装直接用默认值；自动化可用 `--lsf-root`、`--eda-root` 覆盖。生成目录固定为 `/etc/profile.d`（RHEL 系默认位置），目录不存在时安装直接报错。
+- 生成 `/etc/profile.d/eda.sh`、`eda.csh`：安装完成后依次提示输入 `LSF_ROOT`（默认从 `LSF_ENVDIR` 推导，否则 `/opt/lsf`）和 `EDA_ROOT`（默认等于 `--prefix`）；安装时把 LSF profile、包内 profile、`site/env` 与补全复制到本地 `/etc/profile.d/eda.d/`，并生成供手动加载的 `load.sh`、`load.csh`，登录脚本只读取本地快照（登录阶段不访问 NFS/autofs），且 root 登录直接跳过（需要时 `. /etc/profile.d/eda.d/load.sh` 或 `source /etc/profile.d/eda.d/load.csh`）。原有的 `/etc/profile.d/lsf.sh`、`lsf.csh` 会备份为 `.bak.<时间戳>` 后停用。非交互安装直接用默认值；自动化可用 `--lsf-root`、`--eda-root` 覆盖。生成目录固定为 `/etc/profile.d`（RHEL 系默认位置），目录不存在时安装直接报错。
 - 在集群 `lsb.applications` 顶部幂等插入内置 profile 的 `#INCLUDE`（需要 LSF conf 写权限，接入后由 LSF 管理员执行 `badmin reconfig`）。
 
 也可以只用子命令执行单个步骤：
@@ -85,19 +85,28 @@ chmod 755 /shared/eda/bin/*
 
 ### 2. 登录环境初始化
 
-`install.sh` 默认生成 `/etc/profile.d/eda.sh` 和 `eda.csh`（也可 `install.sh environment` 单独执行），并生成本地快照目录 `/etc/profile.d/eda.d/`（包含 `profile.lsf`、`cshrc.lsf`、`etc/profile.d/eda.sh|csh`、`site/env.sh|csh`、`etc/completions/eda.bash|tcsh`）。生成的脚本只读取本地快照，登录阶段不访问 NFS/autofs；且 root 登录直接返回，不初始化 EDA/LSF，避免 NFS 故障阻塞排障登录。内容等价于：
+`install.sh` 默认生成 `/etc/profile.d/eda.sh` 和 `eda.csh`（也可 `install.sh environment` 单独执行），并生成本地快照目录 `/etc/profile.d/eda.d/`（包含 `profile.lsf`、`cshrc.lsf`、`etc/profile.d/eda.sh|csh`、`site/env.sh|csh`、`etc/completions/eda.bash|tcsh` 及手动加载脚本 `load.sh`、`load.csh`）。生成的登录脚本只读取本地快照，登录阶段不访问 NFS/autofs；且 root 登录直接返回，不初始化 EDA/LSF，避免 NFS 故障阻塞排障登录。内容等价于：
 
 ```sh
 # /etc/profile.d/eda.sh（由 install.sh 生成）
 if [ "$(id -u)" -eq 0 ]; then
     return 0
 fi
+_EDA_LOCAL_ENV_DIR='/etc/profile.d/eda.d'
+if [ -r "$_EDA_LOCAL_ENV_DIR/load.sh" ]; then
+    . "$_EDA_LOCAL_ENV_DIR/load.sh"
+fi
+unset _EDA_LOCAL_ENV_DIR
+```
+
+```sh
+# /etc/profile.d/eda.d/load.sh（由 install.sh 生成，root 可手动 . /etc/profile.d/eda.d/load.sh）
 if [ -z "${EDA_ROOT:-}" ]; then
     EDA_ROOT='/shared/eda'
 fi
 export EDA_ROOT
 
-# 以下文件为安装时复制的本地快照，登录阶段不访问 NFS
+# 以下文件为安装时复制的本地快照，不访问 NFS
 _EDA_LOCAL_ENV_DIR='/etc/profile.d/eda.d'
 
 # LSF 环境（本地快照）
@@ -112,7 +121,7 @@ fi
 unset _EDA_LOCAL_ENV_DIR
 ```
 
-C Shell 对应 `source "$EDA_ROOT/etc/profile.d/eda.csh"` 和 `/opt/lsf/conf/cshrc.lsf`。包内 `$EDA_ROOT/etc/profile.d/eda.sh|csh` 只负责 `PATH`、`MODULEPATH`、`EDA_ROOT`、`EDA_CONFIG` 和 `EDA_SOFTWARE_ROOT`；LSF 初始化位于生成的系统脚本中。修改 `site/env.sh|csh`、LSF profile 或升级包后，需重新执行 `install.sh environment` 刷新本地快照。
+root 需要临时使用 EDA/LSF 环境时，执行 `. /etc/profile.d/eda.d/load.sh`（C Shell 为 `source /etc/profile.d/eda.d/load.csh`）即可。C Shell 对应 `source "$EDA_ROOT/etc/profile.d/eda.csh"` 和 `/opt/lsf/conf/cshrc.lsf`。包内 `$EDA_ROOT/etc/profile.d/eda.sh|csh` 只负责 `PATH`、`MODULEPATH`、`EDA_ROOT`、`EDA_CONFIG` 和 `EDA_SOFTWARE_ROOT`；LSF 初始化位于生成的加载脚本中。修改 `site/env.sh|csh`、LSF profile 或升级包后，需重新执行 `install.sh environment` 刷新本地快照。
 
 ### 3. 用户使用
 
