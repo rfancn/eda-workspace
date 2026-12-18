@@ -12,6 +12,7 @@
 - IMC 纳入 vManager GUI 应用：`etc/apps.d/vmanager.conf` 的 `EDA_APP_COMMANDS` 增加 `imc`，`eda-run imc` 自动加载 `cadence/vmanager/22.09.001` 并在本地 ETX/X11 启动
 - 站点 license 配置抽取到 `site/env.sh|csh`（Cadence / Synopsys / Mentor 厂商变量）
 - 新增厂商级模块 `eda/vendor/{cadence,mentor,synopsys}`（合并 license 默认值与厂商通用环境），替代原 `eda/license/*`；Cadence 通用 `CDS_*` 变量从 `eda/base` 移入厂商模块，Virtuoso 专属 LSF 变量（`CDS_LSF_MODE`、`CDS_DEFAULT_QUEUE`、`CDS_DEFAULT_NCPUS`）移入 virtuoso modulefile
+- Virtuoso ADE 仿真默认通过 Cadence 分布式处理 + LSF 提交到计算节点：新增 `site/cadence/cdssetup/.cdsenv` 与 `csfLookupConfig`（`hostMode=distributed`、`autoJobSubmit=t`、队列 `normal`、4 处理器、`remoteShell=ssh`），Virtuoso 模块设置 `LBS_BASE_SYSTEM=LBS_LSF`、`CDS_SITE`、`CDS_LOAD_ENV=CSF`
 - 基于最新 `modulefiles/` 补齐全部 EDA 应用：同步 Cadence/Synopsys/Mentor/ATEC 各版本 Modulefile，新增全部 29 个应用的 `etc/apps.d/<app>.conf`（默认 CPU=2、默认 module 与命令映射）及对应 LSF Application Profile
 - 测试覆盖全部应用与 `EDA_APP_COMMANDS`：逐个验证 `eda-apps` / `eda-info` / `eda-resources` / `eda-run` / `eda-interactive`（含 GUI 拦截、自动加载 module、--module 覆盖）及 modulefile 软件根目录回退
 - `install.sh add-firewall-rules` / `remove-firewall-rules`：按当前节点角色（master / client / compute，交互式选择）配置或移除 firewalld rich rules；优先从 `lsf.conf` 与 `lsf.cluster.*` 解析节点和端口信息，缺失时交互式提示输入；支持 `--dry-run`，幂等增删并按需放行 LIM/RES/sbatchd/查询端口、RES 动态端口及 NIOS 端口

@@ -1,0 +1,2 @@
+# 站点 Cadence 配置查找：启用 CSF 查找同目录 .cdsenv
+INCLUDE .cdsenv

@@ -354,6 +354,8 @@ EDA_DEFAULT_MODULE=${EDA_DEFAULT_MODULE:-cadence/spectre/20.10.073-isr1}
 
 Virtuoso、Verdi、vManager（含 IMC）、WaveView、SimVision 属于 GUI 应用，`EDA_JOB_TYPE=gui` 由对应 `etc/apps.d/<app>.conf` 提供。`eda-run` 在解析到 GUI 应用时自动在本地 ETX/X11 桌面启动（自动加载默认 module 与探测 ETX 显示），不走 LSF；`eda-submit` 会拒绝 GUI 应用上下文，`eda-interactive --` 会拦截 GUI 命令，`EDA_JOB_TYPE=batch` 环境变量不再能覆盖该行为。不要通过 `bsub` 自动包装 GUI 启动命令，避免破坏 EDA 软件之间的调用关系。
 
+Virtuoso ADE 的仿真任务可通过 Cadence 分布式处理（DP）自动提交到 LSF 计算节点，GUI 本身仍在登录节点 ETX/X11 桌面运行：Virtuoso 模块设置 `LBS_BASE_SYSTEM=LBS_LSF`、`CDS_SITE=$EDA_ROOT/site/cadence`、`CDS_LOAD_ENV=CSF`，站点默认值在 `site/cadence/cdssetup/.cdsenv`（通过同目录 `csfLookupConfig` 的 `INCLUDE .cdsenv` 加载）：`hostMode=distributed`、`autoJobSubmit=t`、`queueName=normal`、`lsfNoOfProcessors=4`、`remoteShell=ssh`。用户点击 ADE Run 即自动提交，无需更改操作习惯；有个人 `~/.cdsenv` 的用户按 Cadence 原生顺序以个人文件覆盖站点默认值。
+
 ### 4.2 新增软件版本或应用
 
 新增一个 EDA 软件版本时，按以下步骤操作：

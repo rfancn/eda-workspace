@@ -202,6 +202,8 @@ GUI 路径参数：
 - `DISPLAY` 已设置时直接使用；未设置时自动探测当前用户正在运行的 ETX 会话显示（如 `:2`）并导出 `DISPLAY`；两者都没有时报错并提示在 ETX 桌面终端中运行或使用 SSH X11 转发。
 - 直接 `exec` 目标命令，参数原样透传；需要终端立即返回时在命令后加 `&`。
 - 输出 `Module:` / `Command:` / 自动探测的 `DISPLAY:` 到 stderr，不污染应用标准输出。
+
+Virtuoso GUI 本身仍在 ETX/X11 桌面（登录节点）运行；ADE 仿真默认通过 LSF 分布式处理后端提交到计算节点，不需要用户在 ADE 界面手动选择分布式模式。站点配置位于 `site/cadence/cdssetup/.cdsenv`（默认 `hostMode=distributed`、`autoJobSubmit=t`、队列 `normal`、4 个并行处理器），由 Virtuoso 模块通过 `CDS_SITE` / `CDS_LOAD_ENV=CSF` 与 `LBS_BASE_SYSTEM=LBS_LSF` 自动加载。
 - Bash 与 tcsh 补全：`eda-run` 同时补全批处理与 GUI 应用命令。
 
 `eda-interactive` 同样支持 `--memory N`（单位 G，只填数字，如 `--memory 8` 表示 8G）覆盖 Application Profile 的默认内存请求。`--module` 用于加载软件 module，与内存无关。

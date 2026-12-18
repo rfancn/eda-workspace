@@ -29,8 +29,19 @@ set app_root $eda_sw/cadence/virtuoso/ic06.18.140
 # 软件环境
 setenv CADENCE_HOME $eda_sw/cadence
 
+# 站点 Cadence 配置目录（csfLookupConfig 与 ADE 默认 .cdsenv）
+if { [info exists ::env(EDA_ROOT)] && $::env(EDA_ROOT) ne "" } {
+    set eda_root $::env(EDA_ROOT)
+} else {
+    set eda_root /shared/eda
+}
+setenv CDS_SITE $eda_root/site/cadence
+setenv CDS_LOAD_ENV CSF
+
+# ADE 分布式处理使用 LSF 后端（默认分布式提交、队列等见站点 .cdsenv）
+setenv LBS_BASE_SYSTEM LBS_LSF
+
 # 应用环境变量
-setenv CDS_SITE $eda_sw/cadence
 setenv CDSHOME $app_root
 setenv IC_INST_DIR $app_root
 setenv CDS $app_root
@@ -39,12 +50,6 @@ setenv CDS_Netlisting_Mode Analog
 if { [info exists ::env(HOME)] } {
     setenv CDS_LOG_PATH $::env(HOME)/logfile
 }
-# 强制 Virtuoso 使用 LSF 提交作业
-setenv CDS_LSF_MODE 1
-# 指定默认提交到的 LSF 队列
-setenv CDS_DEFAULT_QUEUE "eda_virtuoso"
-# 指定默认申请的 CPU 核心数
-setenv CDS_DEFAULT_NCPUS 4
 setenv SHLIB_PATH /usr/lib:/lib:/usr/lib/X11:$app_root/tools/lib:$app_root/tools/verilog/lib:$app_root/tools/leapfrog/lib
 prepend-path LD_LIBRARY_PATH $app_root/tools/lib
 

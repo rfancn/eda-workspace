@@ -1798,10 +1798,13 @@ EOF
 
     # Virtuoso 专属 LSF 提交变量
     virt_out=$(EDA_ROOT=/shared/eda EDA_SOFTWARE_ROOT=/opt/sw tclsh "$base_harness" "$ROOT/modulefiles/cadence/virtuoso/ic06.18.140")
-    assert_contains "SETENV CDS_LSF_MODE=1" "$virt_out" "virtuoso: LSF mode"
-    assert_contains "SETENV CDS_DEFAULT_QUEUE=eda_virtuoso" "$virt_out" "virtuoso: default queue"
-    assert_contains "SETENV CDS_DEFAULT_NCPUS=4" "$virt_out" "virtuoso: default ncpus"
+    assert_contains "SETENV LBS_BASE_SYSTEM=LBS_LSF" "$virt_out" "virtuoso: LSF DP base system"
+    assert_contains "SETENV CDS_SITE=/shared/eda/site/cadence" "$virt_out" "virtuoso: site setup dir"
+    assert_contains "SETENV CDS_LOAD_ENV=CSF" "$virt_out" "virtuoso: CSF lookup"
     assert_contains "module load cadence/spectre/20.10.073-isr1" "$(cat "$ROOT/modulefiles/cadence/virtuoso/ic06.18.140")" "virtuoso: auto-loads default spectre"
+    assert_contains "asimenv.startup hostMode string \"distributed\"" "$(cat "$ROOT/site/cadence/cdssetup/.cdsenv")" "virtuoso: ADE distributed default"
+    assert_contains "asimenv.distributed autoJobSubmit boolean t" "$(cat "$ROOT/site/cadence/cdssetup/.cdsenv")" "virtuoso: ADE auto submit default"
+    assert_contains "asimenv.distributed queueName string \"normal\"" "$(cat "$ROOT/site/cadence/cdssetup/.cdsenv")" "virtuoso: ADE LSF queue default"
 else
     echo "SKIP: tclsh not found (eda/base checks)"
 fi
