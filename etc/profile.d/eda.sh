@@ -23,9 +23,13 @@ case ":${MODULEPATH:-}:" in
 esac
 export MODULEPATH
 
+# 登录时读取的辅助文件根：默认 EDA_ROOT；生成的系统登录脚本会指向本地快照，
+# 避免登录阶段访问 NFS/autofs。
+_eda_local_root=${_EDA_LOCAL_ROOT:-$EDA_ROOT}
+
 # 站点全局环境（license 服务器等），未创建时零影响
-if [ -r "$EDA_ROOT/site/env.sh" ]; then
-    . "$EDA_ROOT/site/env.sh"
+if [ -r "$_eda_local_root/site/env.sh" ]; then
+    . "$_eda_local_root/site/env.sh"
 fi
 
 # EDA 命令
@@ -38,8 +42,9 @@ export PATH
 # 交互 Bash 的 Tab 补全（非交互 shell 不加载）
 case $- in
     *i*)
-        if [ -r "$EDA_ROOT/etc/completions/eda.bash" ]; then
-            . "$EDA_ROOT/etc/completions/eda.bash"
+        if [ -r "$_eda_local_root/etc/completions/eda.bash" ]; then
+            . "$_eda_local_root/etc/completions/eda.bash"
         fi
         ;;
 esac
+unset _eda_local_root

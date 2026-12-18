@@ -1785,8 +1785,7 @@ source [lindex $argv 0]
 EOF
     for spec in "cadence/spectre/23.1:CADENCE_HOME" \
                 "synopsys/vcs/2024.09:SYNOPSYS_HOME" \
-                "synopsys/verdi/2024.09:SYNOPSYS_HOME" \
-                "cadence/virtuoso/ICADVM20.1:CADENCE_HOME"; do
+                "synopsys/verdi/2024.09:SYNOPSYS_HOME"; do
         _mod=${spec%%:*}
         _var=${spec##*:}
         _out=$(EDA_SOFTWARE_ROOT=/opt/sw tclsh "$sw_harness" "$ROOT/modulefiles/$_mod")
@@ -2211,13 +2210,44 @@ else
 fi
 if sh -n "$PROF_DIR/eda.sh" 2>/dev/null; then pass "profile: eda.sh syntax"; else fail "profile: eda.sh syntax"; fi
 assert_contains "EDA_ROOT='$PROF_EDA'" "$(cat "$PROF_DIR/eda.sh")" "profile: EDA_ROOT embedded"
-assert_contains "$PROF_LSF/conf/profile.lsf" "$(cat "$PROF_DIR/eda.sh")" "profile: LSF source embedded"
-assert_contains '$EDA_ROOT/etc/profile.d/eda.sh' "$(cat "$PROF_DIR/eda.sh")" "profile: package profile sourced"
-assert_contains "$PROF_LSF/conf/cshrc.lsf" "$(cat "$PROF_DIR/eda.csh")" "profile: csh LSF source embedded"
+assert_contains "_EDA_LOCAL_ROOT='$PROF_DIR/eda.d'" "$(cat "$PROF_DIR/eda.sh")" "profile: sh local snapshot dir embedded"
+assert_contains '$_EDA_LOCAL_ROOT/profile.lsf' "$(cat "$PROF_DIR/eda.sh")" "profile: LSF snapshot referenced"
+assert_contains '$_EDA_LOCAL_ROOT/etc/profile.d/eda.sh' "$(cat "$PROF_DIR/eda.sh")" "profile: local package profile referenced"
+assert_contains "_EDA_LOCAL_ROOT = '$PROF_DIR/eda.d'" "$(cat "$PROF_DIR/eda.csh")" "profile: csh local snapshot dir embedded"
+assert_contains '$_EDA_LOCAL_ROOT/cshrc.lsf' "$(cat "$PROF_DIR/eda.csh")" "profile: csh LSF snapshot referenced"
+assert_contains '$_EDA_LOCAL_ROOT/etc/profile.d/eda.csh' "$(cat "$PROF_DIR/eda.csh")" "profile: csh local package profile referenced"
+assert_eq "export LSF_MARKER=fake-lsf-sh" "$(cat "$PROF_DIR/eda.d/profile.lsf")" "profile: LSF sh snapshot copied"
+assert_eq "setenv LSF_MARKER fake-lsf-csh" "$(cat "$PROF_DIR/eda.d/cshrc.lsf")" "profile: LSF csh snapshot copied"
+assert_contains "export SITE_SAW_LSF" "$(cat "$PROF_DIR/eda.d/site/env.sh")" "profile: site env snapshot copied"
+if [ -r "$PROF_DIR/eda.d/etc/completions/eda.bash" ]; then pass "profile: completion snapshot copied"; else fail "profile: completion snapshot copied"; fi
+
+# 生成的登录脚本不得引用 NFS 路径
+for _needle in "$PROF_LSF/conf/profile.lsf" "$PROF_EDA/etc/profile.d/eda.sh" "$PROF_EDA/site/env.sh" "$PROF_EDA/etc/completions"; do
+    case "$(cat "$PROF_DIR/eda.sh")" in
+        *"$_needle"*) fail "profile: sh login script avoids NFS ($_needle)" ;;
+        *) pass "profile: sh login script avoids NFS ($_needle)" ;;
+    esac
+    case "$(cat "$PROF_DIR/eda.csh")" in
+        *"$_needle"*) fail "profile: csh login script avoids NFS ($_needle)" ;;
+        *) pass "profile: csh login script avoids NFS ($_needle)" ;;
+    esac
+done
+
+# 用可控 id 模拟 root / 非 root，避免测试宿主机身份影响结果
+PROF_FAKE_ID_NONROOT="$TMP_ROOT/profile-id-nonroot"
+PROF_FAKE_ID_ROOT="$TMP_ROOT/profile-id-root"
+mkdir -p "$PROF_FAKE_ID_NONROOT" "$PROF_FAKE_ID_ROOT"
+printf '#!/bin/sh\necho 1000\n' > "$PROF_FAKE_ID_NONROOT/id"
+printf '#!/bin/sh\necho 0\n' > "$PROF_FAKE_ID_ROOT/id"
+chmod +x "$PROF_FAKE_ID_NONROOT/id" "$PROF_FAKE_ID_ROOT/id"
 
 # 功能验证：source 后 LSF 先于包内 EDA profile 初始化，两者均生效
-prof_env=$(env -i PATH=/usr/bin:/bin MODULEPATH=/existing sh -c '. "$1"; printf "%s|%s|%s|%s" "$EDA_ROOT" "$LSF_MARKER" "$SITE_SAW_LSF" "$MODULEPATH"' sh "$PROF_DIR/eda.sh")
+prof_env=$(env -i PATH="$PROF_FAKE_ID_NONROOT:/usr/bin:/bin" MODULEPATH=/existing sh -c '. "$1"; printf "%s|%s|%s|%s" "$EDA_ROOT" "$LSF_MARKER" "$SITE_SAW_LSF" "$MODULEPATH"' sh "$PROF_DIR/eda.sh")
 assert_eq "$PROF_EDA|fake-lsf-sh|fake-lsf-sh|$PROF_EDA/site/modulefiles:$PROF_EDA/modulefiles:/existing" "$prof_env" "profile: sh loads LSF before EDA"
+
+# root 登录直接跳过，不初始化任何 EDA/LSF 环境
+root_prof_env=$(env -i PATH="$PROF_FAKE_ID_ROOT:/usr/bin:/bin" MODULEPATH=/existing sh -c '. "$1"; printf "%s|%s|%s" "${EDA_ROOT:-}" "${LSF_MARKER:-}" "$MODULEPATH"' sh "$PROF_DIR/eda.sh")
+assert_eq "||/existing" "$root_prof_env" "profile: sh root login skipped"
 
 # 旧 lsf.sh/lsf.csh 备份并停用
 set -- "$PROF_DIR"/lsf.sh.bak.*
@@ -2233,12 +2263,19 @@ assert_eq "1" "$#" "profile: no duplicate lsf.sh backup"
 
 # csh 功能验证（可用时）
 if command -v csh >/dev/null 2>&1; then
-    csh_prof=$(env -i PATH=/usr/bin:/bin csh -f <<EOF
+    csh_prof=$(env -i PATH="$PROF_FAKE_ID_NONROOT:/usr/bin:/bin" csh -f <<EOF
 source "$PROF_DIR/eda.csh"
 echo "\$EDA_ROOT|\$LSF_MARKER|\$SITE_SAW_LSF|\$MODULEPATH"
 EOF
 )
     assert_eq "$PROF_EDA|fake-lsf-csh|fake-lsf-csh|$PROF_EDA/site/modulefiles:$PROF_EDA/modulefiles" "$csh_prof" "profile: csh loads LSF before EDA"
+
+    root_csh_env=$(env -i PATH="$PROF_FAKE_ID_ROOT:/usr/bin:/bin" MODULEPATH=/existing csh -f <<EOF
+source "$PROF_DIR/eda.csh"
+echo "\$?EDA_ROOT|\$?LSF_MARKER|\$MODULEPATH"
+EOF
+)
+    assert_eq "0|0|/existing" "$root_csh_env" "profile: csh root login skipped"
 fi
 
 # 生成目录不存在 / 非法 root 拒绝

@@ -119,25 +119,34 @@ ls -l /shared/eda/bin
 
 包内的 `etc/profile.d/eda.sh|csh` 只设置 `PATH`、`MODULEPATH`、`EDA_ROOT`、`EDA_CONFIG`、`EDA_SOFTWARE_ROOT`，不加载 LSF，也不加载具体 EDA 软件。
 
-`install.sh` 默认生成的 `/etc/profile.d/eda.sh|csh` 负责站点绑定：设置 `EDA_ROOT`，先 source `$LSF_ROOT/conf/profile.lsf|cshrc.lsf`，再 source 包内 profile。默认生成内容等价于：
+`install.sh` 默认生成的 `/etc/profile.d/eda.sh|csh` 负责站点绑定：设置 `EDA_ROOT`，先 source LSF profile，再 source 包内 profile。安装时会把这些登录阶段需要读取的文件复制到本地快照 `/etc/profile.d/eda.d/`（`profile.lsf`、`cshrc.lsf`、`etc/profile.d/eda.sh|csh`、`site/env.sh|csh`、`etc/completions/eda.bash|tcsh`），生成的脚本只读取本地快照，避免 NFS/autofs 不可用时阻塞登录。root 登录直接返回，不初始化 EDA/LSF（需要时使用普通用户或手动 source 本地快照文件）。默认生成内容等价于：
 
 ```sh
 # /etc/profile.d/eda.sh（由 install.sh 生成）
+if [ "$(id -u)" -eq 0 ]; then
+    return 0
+fi
 if [ -z "${EDA_ROOT:-}" ]; then
     EDA_ROOT='/shared/eda'
 fi
 export EDA_ROOT
 
-if [ -r '/opt/lsf/conf/profile.lsf' ]; then
-    . '/opt/lsf/conf/profile.lsf'
+# 以下文件为安装时复制的本地快照，登录阶段不访问 NFS
+_EDA_LOCAL_ROOT='/etc/profile.d/eda.d'
+
+# LSF 环境（本地快照）
+if [ -r "$_EDA_LOCAL_ROOT/profile.lsf" ]; then
+    . "$_EDA_LOCAL_ROOT/profile.lsf"
 fi
 
-if [ -r "$EDA_ROOT/etc/profile.d/eda.sh" ]; then
-    . "$EDA_ROOT/etc/profile.d/eda.sh"
+# EDA 环境（本地快照）
+if [ -r "$_EDA_LOCAL_ROOT/etc/profile.d/eda.sh" ]; then
+    . "$_EDA_LOCAL_ROOT/etc/profile.d/eda.sh"
 fi
+unset _EDA_LOCAL_ROOT
 ```
 
-C Shell 对应 `source "$EDA_ROOT/etc/profile.d/eda.csh"` 和 `/opt/lsf/conf/cshrc.lsf`。
+C Shell 对应 `source "$EDA_ROOT/etc/profile.d/eda.csh"` 和 `/opt/lsf/conf/cshrc.lsf`。修改 `site/env.sh|csh`、LSF profile 或升级包后，需重新执行 `install.sh profile` 刷新本地快照。
 
 部署后确认：
 
@@ -151,22 +160,38 @@ module avail cadence synopsys
 
 ### 3.1 Bash / POSIX Shell
 
-使用 `install.sh` 默认生成，或 `install.sh profile` 单独执行。手工部署时，在 `/etc/profile.d/eda.sh` 写入（`EDA_ROOT`、`LSF_ROOT` 按站点替换）：
+使用 `install.sh` 默认生成，或 `install.sh profile` 单独执行。手工部署时，需要自行创建本地快照目录（示例按 `/shared/eda`、`/opt/lsf` 替换）：
+
+```sh
+mkdir -p /etc/profile.d/eda.d/etc/profile.d /etc/profile.d/eda.d/etc/completions /etc/profile.d/eda.d/site
+cp /opt/lsf/conf/profile.lsf /etc/profile.d/eda.d/
+cp /shared/eda/etc/profile.d/eda.sh /etc/profile.d/eda.d/etc/profile.d/
+cp /shared/eda/etc/completions/eda.bash /etc/profile.d/eda.d/etc/completions/
+[ -r /shared/eda/site/env.sh ] && cp /shared/eda/site/env.sh /etc/profile.d/eda.d/site/
+```
+
+再在 `/etc/profile.d/eda.sh` 写入（`EDA_ROOT` 按站点替换）：
 
 ```sh
 # /etc/profile.d/eda.sh
+if [ "$(id -u)" -eq 0 ]; then
+    return 0
+fi
 if [ -z "${EDA_ROOT:-}" ]; then
     EDA_ROOT='/shared/eda'
 fi
 export EDA_ROOT
 
-if [ -r '/opt/lsf/conf/profile.lsf' ]; then
-    . '/opt/lsf/conf/profile.lsf'
+_EDA_LOCAL_ROOT='/etc/profile.d/eda.d'
+
+if [ -r "$_EDA_LOCAL_ROOT/profile.lsf" ]; then
+    . "$_EDA_LOCAL_ROOT/profile.lsf"
 fi
 
-if [ -r "$EDA_ROOT/etc/profile.d/eda.sh" ]; then
-    . "$EDA_ROOT/etc/profile.d/eda.sh"
+if [ -r "$_EDA_LOCAL_ROOT/etc/profile.d/eda.sh" ]; then
+    . "$_EDA_LOCAL_ROOT/etc/profile.d/eda.sh"
 fi
+unset _EDA_LOCAL_ROOT
 ```
 
 登录后确认：
@@ -180,18 +205,23 @@ module avail cadence synopsys
 
 ### 3.2 C Shell
 
-在 `/etc/csh.cshrc` 或 `/etc/csh.login` 中加入（或使用 `install.sh` 默认生成的 `/etc/profile.d/eda.csh`）：
+在 `/etc/csh.cshrc` 或 `/etc/csh.login` 中加入（或使用 `install.sh` 默认生成的 `/etc/profile.d/eda.csh`）。手工部署时同样需要把 `cshrc.lsf`、`eda.csh`、`env.csh`（存在时）和 `eda.tcsh` 复制到 `/etc/profile.d/eda.d/` 对应位置：
 
 ```csh
 # /etc/profile.d/eda.csh
+if ( `id -u` != 0 ) then
 if ( ! $?EDA_ROOT ) setenv EDA_ROOT '/shared/eda'
 
-if ( -r '/opt/lsf/conf/cshrc.lsf' ) then
-    source '/opt/lsf/conf/cshrc.lsf'
+set _EDA_LOCAL_ROOT = '/etc/profile.d/eda.d'
+
+if ( -r "$_EDA_LOCAL_ROOT/cshrc.lsf" ) then
+    source "$_EDA_LOCAL_ROOT/cshrc.lsf"
 endif
 
-if ( -r "$EDA_ROOT/etc/profile.d/eda.csh" ) then
-    source "$EDA_ROOT/etc/profile.d/eda.csh"
+if ( -r "$_EDA_LOCAL_ROOT/etc/profile.d/eda.csh" ) then
+    source "$_EDA_LOCAL_ROOT/etc/profile.d/eda.csh"
+endif
+unset _EDA_LOCAL_ROOT
 endif
 ```
 
@@ -593,7 +623,8 @@ if { ![info exists ::env(SNPSLMD_LICENSE_FILE)] } {
 - profile.d 的守卫只检查路径是否存在，不纠正顺序。如果管理员在登录脚本中手工预置 `MODULEPATH`，必须自行保证 `$EDA_ROOT/site/modulefiles` 位于包 `modulefiles` 之前。
 - `EDA_CONFIG` 在 `eda/base` 中为条件设置（已存在则保留），`site/env` 可以覆盖它。
 - 非默认 `--prefix` 部署时，默认生成的脚本仅在 `EDA_ROOT` 未设置时将其设为安装前缀（已设置则保留）；手工部署或手工写 loader 时需自行 `export EDA_ROOT`。
-- 生成的脚本先 source `$LSF_ROOT/conf/profile.lsf|cshrc.lsf`，再 source 包内 EDA profile，因此 `site/env.sh|csh` 执行时 LSF 环境变量已就绪；`LSF_ROOT` 仍在生成时写入，站点无法通过 `site/env` 重定向，需使用 `--lsf-root`。
+- 生成的脚本先 source `$LSF_ROOT/conf/profile.lsf|cshrc.lsf` 的本地快照，再 source 包内 EDA profile 的本地快照，因此 `site/env.sh|csh` 执行时 LSF 环境变量已就绪；`LSF_ROOT` 在生成快照时写入，站点无法通过 `site/env` 重定向，需使用 `--lsf-root`。
+- 生成的登录脚本从 `/etc/profile.d/eda.d/` 本地快照读取 LSF profile、包内 profile、`site/env` 与补全，登录阶段不访问 NFS/autofs；`site/env.sh|csh` 或其依赖的补全/LSF profile 变更后需重新执行 `install.sh profile` 同步快照。root 登录直接跳过初始化，需要时由普通用户或人工 source 本地快照文件。
 
 ### 9.5 RHEL 系 C Shell 假设
 
@@ -613,14 +644,14 @@ if { ![info exists ::env(SNPSLMD_LICENSE_FILE)] } {
 
 整体替换只针对上表中的包属目录；`etc/` 与 `site/` 不会被整体 `rm`。
 
-`/etc/profile.d/eda.sh|csh`（默认生成）和 `/etc/profile.d/lsf.sh*.bak.*` 属于系统文件，不在包属目录内；升级时重新执行 `install.sh`（默认生成）即可覆盖登录脚本。
+`/etc/profile.d/eda.sh|csh`、`/etc/profile.d/eda.d/`（默认生成的本地快照目录）和 `/etc/profile.d/lsf.sh*.bak.*` 属于系统文件，不在包属目录内；升级时重新执行 `install.sh`（默认生成）即可覆盖登录脚本并刷新本地快照。
 
 ### 10.2 升级注意事项
 
 - 升级前备份包属目录（至少 `bin/ lib/ modulefiles/ doc/ tests/`、`etc/lsf/`、`etc/profile.d/`），本项目不提供自动回滚机制。
 - `etc/lsf` 与 `etc/profile.d` 随包更新：如果上游重命名或删除了文件，目标端旧文件不会自动清理，需要手工删除。
 - 默认生成的脚本仅在 `EDA_ROOT` 未设置时将其设为安装前缀；非默认前缀部署时不要手工改回 `/shared/eda`。
-- 每次执行 `install.sh` 或 `install.sh profile` 都会重新生成 `/etc/profile.d/eda.sh|csh`；如需修改 `LSF_ROOT`，重新运行并传入 `--lsf-root`（或交互输入）即可。
+- 每次执行 `install.sh` 或 `install.sh profile` 都会重新生成 `/etc/profile.d/eda.sh|csh` 并刷新 `/etc/profile.d/eda.d/` 本地快照；修改 `site/env.sh|csh`、LSF profile 或补全脚本后也需重新执行以同步登录环境。如需修改 `LSF_ROOT`，重新运行并传入 `--lsf-root`（或交互输入）即可。
 - LSF Application Profile 接入（默认启用）的校验与写入发生在文件复制与权限设置完成之后（最终语法校验之前）；其失败（rc 1）不代表主安装失败，主安装产物保留。
 - `lsb.applications` 的权限与属主在以 root 运行安装程序时被保留；新建文件权限为 `644`。
 - 安装脚本失败即报错退出，不会出现「安装完成」的假成功；`--dry-run` 会如实预览整体替换动作。

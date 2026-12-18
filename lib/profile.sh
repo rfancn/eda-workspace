@@ -1,6 +1,7 @@
 #!/bin/sh
 # 生成系统级 EDA 登录脚本（由 install.sh profile 调用）
 # 用法: eda_write_profile PROFILE_DIR EDA_ROOT LSF_ROOT
+# 登录脚本只读取 PROFILE_DIR/eda.d 下的本地快照，避免 NFS/autofs 故障阻塞登录。
 
 eda_write_profile() {
     _pdir=$1
@@ -10,58 +11,109 @@ eda_write_profile() {
     [ -d "$_pdir" ] || { echo "ERROR: Profile directory does not exist: $_pdir" >&2; return 1; }
     [ -w "$_pdir" ] || { echo "ERROR: Profile directory is not writable: $_pdir" >&2; return 1; }
 
-    _tmp_sh=$(mktemp "$_pdir/.eda.sh.XXXXXX") || { echo "ERROR: Failed to create temp profile" >&2; return 1; }
-    if ! sed -e "s|@EDA_ROOT@|$_eda_root|g" -e "s|@LSF_ROOT@|$_lsf_root|g" > "$_tmp_sh" <<'EOF'
+    _local_dir=$_pdir/eda.d
+    _tmp_snap=$(mktemp -d "$_pdir/.eda.d.XXXXXX") || { echo "ERROR: Failed to create profile snapshot" >&2; return 1; }
+
+    # 将登录阶段需要读取的文件复制为本地快照；LSF/site/补全文件缺失时跳过
+    _snap_failed=0
+    _snap_put() {
+        _snap_src=$1
+        _snap_rel=$2
+        _snap_required=$3
+        if [ ! -r "$_snap_src" ]; then
+            [ "$_snap_required" -eq 1 ] || return 0
+            echo "ERROR: Required profile file not found: $_snap_src" >&2
+            return 1
+        fi
+        mkdir -p "$_tmp_snap/$(dirname "$_snap_rel")" || return 1
+        cp "$_snap_src" "$_tmp_snap/$_snap_rel" || return 1
+        chmod 644 "$_tmp_snap/$_snap_rel" || return 1
+    }
+    _snap_put "$_eda_root/etc/profile.d/eda.sh" "etc/profile.d/eda.sh" 1 || _snap_failed=1
+    _snap_put "$_eda_root/etc/profile.d/eda.csh" "etc/profile.d/eda.csh" 1 || _snap_failed=1
+    _snap_put "$_lsf_root/conf/profile.lsf" "profile.lsf" 0 || _snap_failed=1
+    _snap_put "$_lsf_root/conf/cshrc.lsf" "cshrc.lsf" 0 || _snap_failed=1
+    _snap_put "$_eda_root/site/env.sh" "site/env.sh" 0 || _snap_failed=1
+    _snap_put "$_eda_root/site/env.csh" "site/env.csh" 0 || _snap_failed=1
+    _snap_put "$_eda_root/etc/completions/eda.bash" "etc/completions/eda.bash" 0 || _snap_failed=1
+    _snap_put "$_eda_root/etc/completions/eda.tcsh" "etc/completions/eda.tcsh" 0 || _snap_failed=1
+    if [ "$_snap_failed" -ne 0 ]; then
+        rm -rf "$_tmp_snap"
+        return 1
+    fi
+
+    _tmp_sh=$(mktemp "$_pdir/.eda.sh.XXXXXX") || { rm -rf "$_tmp_snap"; echo "ERROR: Failed to create temp profile" >&2; return 1; }
+    if ! sed -e "s|@EDA_ROOT@|$_eda_root|g" -e "s|@LOCAL_DIR@|$_local_dir|g" > "$_tmp_sh" <<'EOF'
 #!/bin/sh
 # 由 eda-workspace install.sh 生成；升级请重新执行 install.sh profile
+# root 登录不初始化 EDA/LSF，避免 NFS/autofs 故障阻塞 root 排障登录
+if [ "$(id -u)" -eq 0 ]; then
+    return 0
+fi
 if [ -z "${EDA_ROOT:-}" ]; then
     EDA_ROOT='@EDA_ROOT@'
 fi
 export EDA_ROOT
 
-# LSF 环境（合并自 /etc/profile.d/lsf.sh）
-if [ -r '@LSF_ROOT@/conf/profile.lsf' ]; then
-    . '@LSF_ROOT@/conf/profile.lsf'
+# 以下文件为安装时复制的本地快照，登录阶段不访问 NFS
+_EDA_LOCAL_ROOT='@LOCAL_DIR@'
+
+# LSF 环境（本地快照）
+if [ -r "$_EDA_LOCAL_ROOT/profile.lsf" ]; then
+    . "$_EDA_LOCAL_ROOT/profile.lsf"
 fi
 
-# EDA 环境
-if [ -r "$EDA_ROOT/etc/profile.d/eda.sh" ]; then
-    . "$EDA_ROOT/etc/profile.d/eda.sh"
+# EDA 环境（本地快照）
+if [ -r "$_EDA_LOCAL_ROOT/etc/profile.d/eda.sh" ]; then
+    . "$_EDA_LOCAL_ROOT/etc/profile.d/eda.sh"
 fi
+unset _EDA_LOCAL_ROOT
 EOF
     then
         rm -f "$_tmp_sh"
+        rm -rf "$_tmp_snap"
         echo "ERROR: Failed to generate $_pdir/eda.sh" >&2
         return 1
     fi
-    chmod 644 "$_tmp_sh" || { rm -f "$_tmp_sh"; return 1; }
-    mv "$_tmp_sh" "$_pdir/eda.sh" || { rm -f "$_tmp_sh"; return 1; }
 
-    _tmp_csh=$(mktemp "$_pdir/.eda.csh.XXXXXX") || { echo "ERROR: Failed to create temp profile" >&2; return 1; }
-    if ! sed -e "s|@EDA_ROOT@|$_eda_root|g" -e "s|@LSF_ROOT@|$_lsf_root|g" > "$_tmp_csh" <<'EOF'
+    _tmp_csh=$(mktemp "$_pdir/.eda.csh.XXXXXX") || { rm -f "$_tmp_sh"; rm -rf "$_tmp_snap"; echo "ERROR: Failed to create temp profile" >&2; return 1; }
+    if ! sed -e "s|@EDA_ROOT@|$_eda_root|g" -e "s|@LOCAL_DIR@|$_local_dir|g" > "$_tmp_csh" <<'EOF'
 # 由 eda-workspace install.sh 生成；升级请重新执行 install.sh profile
+# root 登录不初始化 EDA/LSF，避免 NFS/autofs 故障阻塞 root 排障登录
+if ( `id -u` != 0 ) then
 if ( ! $?EDA_ROOT ) setenv EDA_ROOT '@EDA_ROOT@'
 
-# LSF 环境（合并自 /etc/profile.d/lsf.csh）
-if ( -r '@LSF_ROOT@/conf/cshrc.lsf' ) then
-    source '@LSF_ROOT@/conf/cshrc.lsf'
+# 以下文件为安装时复制的本地快照，登录阶段不访问 NFS
+set _EDA_LOCAL_ROOT = '@LOCAL_DIR@'
+
+# LSF 环境（本地快照）
+if ( -r "$_EDA_LOCAL_ROOT/cshrc.lsf" ) then
+    source "$_EDA_LOCAL_ROOT/cshrc.lsf"
 endif
 
-# EDA 环境
-if ( -r "$EDA_ROOT/etc/profile.d/eda.csh" ) then
-    source "$EDA_ROOT/etc/profile.d/eda.csh"
+# EDA 环境（本地快照）
+if ( -r "$_EDA_LOCAL_ROOT/etc/profile.d/eda.csh" ) then
+    source "$_EDA_LOCAL_ROOT/etc/profile.d/eda.csh"
+endif
+unset _EDA_LOCAL_ROOT
 endif
 EOF
     then
-        rm -f "$_tmp_csh"
+        rm -f "$_tmp_sh" "$_tmp_csh"
+        rm -rf "$_tmp_snap"
         echo "ERROR: Failed to generate $_pdir/eda.csh" >&2
         return 1
     fi
-    chmod 644 "$_tmp_csh" || { rm -f "$_tmp_csh"; return 1; }
-    mv "$_tmp_csh" "$_pdir/eda.csh" || { rm -f "$_tmp_csh"; return 1; }
+    chmod 644 "$_tmp_sh" "$_tmp_csh" || { rm -f "$_tmp_sh" "$_tmp_csh"; rm -rf "$_tmp_snap"; return 1; }
+
+    rm -rf -- "$_local_dir" || { rm -f "$_tmp_sh" "$_tmp_csh"; rm -rf "$_tmp_snap"; echo "ERROR: Failed to replace $_local_dir" >&2; return 1; }
+    mv "$_tmp_snap" "$_local_dir" || { rm -f "$_tmp_sh" "$_tmp_csh"; echo "ERROR: Failed to install $_local_dir" >&2; return 1; }
+    mv "$_tmp_sh" "$_pdir/eda.sh" || { rm -f "$_tmp_sh" "$_tmp_csh"; echo "ERROR: Failed to generate $_pdir/eda.sh" >&2; return 1; }
+    mv "$_tmp_csh" "$_pdir/eda.csh" || { rm -f "$_tmp_csh"; echo "ERROR: Failed to generate $_pdir/eda.csh" >&2; return 1; }
 
     echo "已生成: $_pdir/eda.sh"
     echo "已生成: $_pdir/eda.csh"
+    echo "已生成本地快照: $_local_dir"
 
     # 旧 lsf.sh / lsf.csh 已并入 eda.sh / eda.csh：备份后停用，避免重复 source
     for _legacy in "$_pdir/lsf.sh" "$_pdir/lsf.csh"; do
