@@ -24,6 +24,9 @@ set app_root $eda_sw/cadence/vmanager/22.09.001
 # 软件环境
 setenv CADENCE_HOME $eda_sw/cadence
 
+# IMC 覆盖率分析所需的 Xcelium/Incisive 安装目录
+setenv MDV_XLM_HOME $eda_sw/cadence/xcelium/20.09.004
+
 # 可执行文件路径
 prepend-path PATH $app_root/tools/bin
 
