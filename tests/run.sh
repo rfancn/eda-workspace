@@ -450,7 +450,7 @@ assert_contains "ARG=[--flag]" "$(cat "$GUI_ARGV" 2>/dev/null)" "eda-run gui: --
 [ ! -e "$ROOT/bin/eda-gui" ] && pass "eda-run gui: eda-gui removed" || fail "eda-run gui: eda-gui removed"
 
 # GUI 命令在 eda-interactive 命令模式中提前拦截，不自动加载 module
-for _gc in virtuoso verdi vmanager wv simvision; do
+for _gc in virtuoso verdi vmanager imc wv simvision; do
     _early_out=$(env -i PATH="$ALL_BIN:/usr/bin:/bin" MODULESHOME="$ALL_MODHOME" EDA_ROOT="$ROOT" "$ROOT/bin/eda-interactive" -- "$_gc" arg 2>&1)
     assert_eq "1" "$?" "eda-interactive: GUI early block rc ($_gc)"
     assert_contains "eda-run" "$_early_out" "eda-interactive: GUI block hints eda-run ($_gc)"
@@ -684,6 +684,7 @@ resolve_out=$(EDA_ROOT="$ROOT" sh -c '
     printf "%s\n" "$(eda_resolve_app spectre)"
     printf "%s\n" "$(eda_resolve_app verdi)"
     printf "%s\n" "$(eda_resolve_app simvision)"
+    printf "%s\n" "$(eda_resolve_app imc)"
     printf "[%s]\n" "$(eda_resolve_app unknown_cmd)"
 ')
 assert_eq "vcs
@@ -691,6 +692,7 @@ vcs
 spectre
 verdi
 simvision
+vmanager
 []" "$resolve_out" "resolve: command names map to app policies"
 
 # vcs+verdi 混载上下文：EDA_APP=verdi 时按命令仍解析出 vcs

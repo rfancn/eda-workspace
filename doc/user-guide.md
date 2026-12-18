@@ -170,7 +170,7 @@ eda-interactive --module cadence/spectre/20.10.073-isr1
 
 直接跟位置参数而不使用 `--` 会报 `Unexpected argument` 并提示改用 `--`。
 
-`eda-interactive` 只是申请交互式资源，不等于 ETX 图形桌面。Virtuoso、Verdi、vManager、WaveView、SimVision 等 GUI 应用应使用 `eda-run` 在 ETX 桌面中启动（见 §4.1）。交互式作业不写提交审计，也不回显 `Next steps`。
+`eda-interactive` 只是申请交互式资源，不等于 ETX 图形桌面。Virtuoso、Verdi、vManager（含 IMC）、WaveView、SimVision 等 GUI 应用应使用 `eda-run` 在 ETX 桌面中启动（见 §4.1）。交互式作业不写提交审计，也不回显 `Next steps`。
 
 ### 4.1 本地 GUI 应用（eda-run）
 
@@ -180,6 +180,7 @@ eda-interactive --module cadence/spectre/20.10.073-isr1
 eda-run virtuoso
 eda-run verdi &
 eda-run vmanager -gui
+eda-run imc
 eda-run simvision
 eda-run --module synopsys/verdi/n-2017.12-sp2 verdi
 eda-run --dry-run virtuoso
@@ -195,7 +196,7 @@ GUI 路径参数：
 
 行为说明：
 
-- GUI 应用（当前为 `virtuoso`、`verdi`、`vmanager`、`wv`、`simvision`）由应用配置自动识别并本地启动；分派不受 `EDA_JOB_TYPE` 环境变量覆盖影响，无需用户区分命令。
+- GUI 应用（当前为 `virtuoso`、`verdi`、`vmanager`、`wv`、`simvision`，其中 `vmanager` 模块同时提供 `imc` 命令）由应用配置自动识别并本地启动；分派不受 `EDA_JOB_TYPE` 环境变量覆盖影响，无需用户区分命令。
 - LSF 专有选项（`--cpu`、`--queue`、`--job-name`、`--log-dir`、`--profile`、`--memory`）在 GUI 路径下静默忽略。
 - 命令不在 `PATH` 时自动加载 `apps.d` 的默认 module；已加载版本优先，`--module` 可覆盖。
 - `DISPLAY` 已设置时直接使用；未设置时自动探测当前用户正在运行的 ETX 会话显示（如 `:2`）并导出 `DISPLAY`；两者都没有时报错并提示在 ETX 桌面终端中运行或使用 SSH X11 转发。
