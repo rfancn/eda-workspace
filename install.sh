@@ -1,7 +1,7 @@
 #!/bin/sh
 
 # EDA Workspace 安装脚本
-# 用法: ./install.sh [options] [full|package|profile|lsf-apps|add-firewall-rules|remove-firewall-rules]
+# 用法: ./install.sh [options] [full|package|environment|lsf-apps|add-firewall-rules|remove-firewall-rules]
 
 set -u
 
@@ -32,7 +32,7 @@ Usage: $0 [options] [mode]
 Modes:
   full                   安装/升级包 + 生成登录脚本 + 接入 LSF profiles（默认）
   package                仅安装/升级包文件
-  profile                仅生成 /etc/profile.d/eda.sh 和 eda.csh
+  environment            仅生成登录环境（/etc/profile.d/eda.sh|csh 及本地快照）
   lsf-apps               仅接入 LSF Application Profile
   add-firewall-rules     在当前节点按角色添加 LSF firewalld 规则
   remove-firewall-rules  在当前节点按角色移除 LSF firewalld 规则
@@ -84,7 +84,7 @@ while [ $# -gt 0 ]; do
         *)
             [ "$MODE_SET" -eq 0 ] || { echo "ERROR: Only one mode may be specified." >&2; usage >&2; exit 2; }
             case "$1" in
-                full|package|profile|lsf-apps|add-firewall-rules|remove-firewall-rules) MODE=$1 ;;
+                full|package|environment|lsf-apps|add-firewall-rules|remove-firewall-rules) MODE=$1 ;;
                 *)
                     echo "ERROR: Unknown mode: $1" >&2
                     usage >&2
@@ -159,7 +159,7 @@ if [ -n "$LSF_ROOT_OPT" ]; then
 fi
 
 # 登录脚本生成要求 /etc/profile.d 已存在且可写（通常需要 root）
-if { [ "$MODE" = full ] || [ "$MODE" = profile ]; } && [ "$DRY_RUN" -eq 0 ]; then
+if { [ "$MODE" = full ] || [ "$MODE" = environment ]; } && [ "$DRY_RUN" -eq 0 ]; then
     [ -d "$PROFILE_DIR" ] || { echo "ERROR: Profile directory does not exist: $PROFILE_DIR" >&2; exit 1; }
     [ -w "$PROFILE_DIR" ] || { echo "ERROR: Generating login scripts requires write access to $PROFILE_DIR (run as root)." >&2; exit 1; }
 fi
@@ -382,11 +382,11 @@ case "$MODE" in
         ;;
     package)
         echo "包安装完成: $PREFIX"
-        echo "下一步: 按需执行 install.sh profile / install.sh lsf-apps"
+        echo "下一步: 按需执行 install.sh environment / install.sh lsf-apps"
         ;;
 esac
 
-if [ "$MODE" = full ] || [ "$MODE" = profile ]; then
+if [ "$MODE" = full ] || [ "$MODE" = environment ]; then
     PROFILE_EDA_ROOT=${EDA_ROOT_OPT:-$PREFIX}
     if [ -n "${LSF_ENVDIR:-}" ]; then
         case "$LSF_ENVDIR" in

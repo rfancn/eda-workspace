@@ -608,11 +608,11 @@ case "$opt_out" in
 esac
 
 # 子命令只执行对应步骤
-prof_dry=$(LSF_ENVDIR="$DEF_LSF" "$ROOT/install.sh" --dry-run --prefix "$TMP_ROOT/inst-default" profile 2>&1)
-assert_contains "DRY-RUN: generate /etc/profile.d/eda.sh" "$prof_dry" "install: profile mode"
+prof_dry=$(LSF_ENVDIR="$DEF_LSF" "$ROOT/install.sh" --dry-run --prefix "$TMP_ROOT/inst-default" environment 2>&1)
+assert_contains "DRY-RUN: generate /etc/profile.d/eda.sh" "$prof_dry" "install: environment mode"
 case "$prof_dry" in
-    *"DRY-RUN: mkdir -p $TMP_ROOT/inst-default"*) fail "install: profile mode skips package" ;;
-    *) pass "install: profile mode skips package" ;;
+    *"DRY-RUN: mkdir -p $TMP_ROOT/inst-default"*) fail "install: environment mode skips package" ;;
+    *) pass "install: environment mode skips package" ;;
 esac
 lsf_dry=$(LSF_ENVDIR="$DEF_LSF" "$ROOT/install.sh" --dry-run --prefix "$TMP_ROOT/inst-default" lsf-apps 2>&1)
 assert_contains "DRY-RUN: backup and prepend INCLUDE" "$lsf_dry" "install: lsf-apps mode"
@@ -623,9 +623,12 @@ esac
 mode_out=$("$ROOT/install.sh" bogus 2>&1)
 assert_eq "2" "$?" "install: unknown mode rejected"
 assert_contains "Unknown mode" "$mode_out" "install: unknown mode message"
-mode_out=$("$ROOT/install.sh" profile package 2>&1)
+mode_out=$("$ROOT/install.sh" environment package 2>&1)
 assert_eq "2" "$?" "install: duplicate mode rejected"
 assert_contains "Only one mode" "$mode_out" "install: duplicate mode message"
+mode_out=$("$ROOT/install.sh" profile 2>&1)
+assert_eq "2" "$?" "install: removed profile mode rejected"
+assert_contains "Unknown mode" "$mode_out" "install: removed profile mode message"
 
 # 13. 配置优先级：apps.d > eda.conf，用户 env > 两者
 PRIO_ROOT="$TMP_ROOT/prio-root"
@@ -2210,12 +2213,12 @@ else
 fi
 if sh -n "$PROF_DIR/eda.sh" 2>/dev/null; then pass "profile: eda.sh syntax"; else fail "profile: eda.sh syntax"; fi
 assert_contains "EDA_ROOT='$PROF_EDA'" "$(cat "$PROF_DIR/eda.sh")" "profile: EDA_ROOT embedded"
-assert_contains "_EDA_LOCAL_ROOT='$PROF_DIR/eda.d'" "$(cat "$PROF_DIR/eda.sh")" "profile: sh local snapshot dir embedded"
-assert_contains '$_EDA_LOCAL_ROOT/profile.lsf' "$(cat "$PROF_DIR/eda.sh")" "profile: LSF snapshot referenced"
-assert_contains '$_EDA_LOCAL_ROOT/etc/profile.d/eda.sh' "$(cat "$PROF_DIR/eda.sh")" "profile: local package profile referenced"
-assert_contains "_EDA_LOCAL_ROOT = '$PROF_DIR/eda.d'" "$(cat "$PROF_DIR/eda.csh")" "profile: csh local snapshot dir embedded"
-assert_contains '$_EDA_LOCAL_ROOT/cshrc.lsf' "$(cat "$PROF_DIR/eda.csh")" "profile: csh LSF snapshot referenced"
-assert_contains '$_EDA_LOCAL_ROOT/etc/profile.d/eda.csh' "$(cat "$PROF_DIR/eda.csh")" "profile: csh local package profile referenced"
+assert_contains "_EDA_LOCAL_ENV_DIR='$PROF_DIR/eda.d'" "$(cat "$PROF_DIR/eda.sh")" "profile: sh local snapshot dir embedded"
+assert_contains '$_EDA_LOCAL_ENV_DIR/profile.lsf' "$(cat "$PROF_DIR/eda.sh")" "profile: LSF snapshot referenced"
+assert_contains '$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.sh' "$(cat "$PROF_DIR/eda.sh")" "profile: local package profile referenced"
+assert_contains "_EDA_LOCAL_ENV_DIR = '$PROF_DIR/eda.d'" "$(cat "$PROF_DIR/eda.csh")" "profile: csh local snapshot dir embedded"
+assert_contains '$_EDA_LOCAL_ENV_DIR/cshrc.lsf' "$(cat "$PROF_DIR/eda.csh")" "profile: csh LSF snapshot referenced"
+assert_contains '$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.csh' "$(cat "$PROF_DIR/eda.csh")" "profile: csh local package profile referenced"
 assert_eq "export LSF_MARKER=fake-lsf-sh" "$(cat "$PROF_DIR/eda.d/profile.lsf")" "profile: LSF sh snapshot copied"
 assert_eq "setenv LSF_MARKER fake-lsf-csh" "$(cat "$PROF_DIR/eda.d/cshrc.lsf")" "profile: LSF csh snapshot copied"
 assert_contains "export SITE_SAW_LSF" "$(cat "$PROF_DIR/eda.d/site/env.sh")" "profile: site env snapshot copied"
@@ -2282,7 +2285,7 @@ fi
 bad_out=$(eda_write_profile "$TMP_ROOT/no-such-profile-dir" "$PROF_EDA" "$PROF_LSF" 2>&1)
 assert_eq "1" "$?" "profile: missing profile dir rejected"
 assert_contains "Profile directory does not exist" "$bad_out" "profile: missing profile dir message"
-bad_out=$("$ROOT/install.sh" --prefix "$TMP_ROOT/inst-bad" profile \
+bad_out=$("$ROOT/install.sh" --prefix "$TMP_ROOT/inst-bad" environment \
     --eda-root relative < /dev/null 2>&1)
 assert_eq "2" "$?" "profile: relative EDA_ROOT rejected"
 assert_contains "absolute" "$bad_out" "profile: relative EDA_ROOT message"
@@ -2408,6 +2411,36 @@ EOF
     comp_gone=$(EDA_ROOT="$ROOT" bash --norc -i -c '. "$1/etc/profile.d/eda.sh"; complete -p eda-gui' bash "$ROOT" 2>/dev/null)
     assert_eq "" "$comp_gone" "completion: eda-gui not registered by profile.d"
 
+    # install.sh 子命令/选项补全
+    inst_comp_reply() {
+        _EDA_CWORD=$1
+        shift
+        PATH="$comp_bin:$PATH" EDA_ROOT="$ROOT" _EDA_CWORD="$_EDA_CWORD" bash -c '
+            . "$1"
+            shift
+            COMP_WORDS=("$@")
+            COMP_CWORD=$_EDA_CWORD
+            _eda_install
+            if [ "${#COMPREPLY[@]}" -gt 0 ]; then
+                printf "%s\n" "${COMPREPLY[@]}"
+            fi
+        ' bash "$COMP_FILE" "$@"
+    }
+    comp_out=$(inst_comp_reply 1 install.sh env)
+    assert_contains "environment" "$comp_out" "completion: install environment mode"
+    comp_out=$(inst_comp_reply 1 install.sh ad)
+    assert_contains "add-firewall-rules" "$comp_out" "completion: install firewall mode"
+    comp_out=$(inst_comp_reply 1 install.sh --dr)
+    assert_contains "--dry-run" "$comp_out" "completion: install option prefix"
+    comp_out=$(inst_comp_reply 1 ./install.sh env)
+    assert_contains "environment" "$comp_out" "completion: ./install.sh mode"
+    comp_out=$(inst_comp_reply 2 install.sh environment ls)
+    assert_eq "" "$comp_out" "completion: install no second mode"
+    comp_out=$(inst_comp_reply 3 install.sh --eda-root /shared/eda en)
+    assert_contains "environment" "$comp_out" "completion: install mode after option value"
+    comp_load=$(EDA_ROOT="$ROOT" bash --norc -i -c '. "$1/etc/profile.d/eda.sh"; complete -p install.sh' bash "$ROOT" 2>/dev/null)
+    assert_contains "_eda_install" "$comp_load" "completion: install.sh registered by profile.d"
+
     # 25.1 tcsh 补全：通过 eda-complete.bash 复用 eda.bash 的候选逻辑
     COMP_HELPER="$ROOT/etc/completions/eda-complete.bash"
     COMP_TCSH="$ROOT/etc/completions/eda.tcsh"
@@ -2442,12 +2475,18 @@ EOF
     assert_contains "virtuoso" "$comp_out" "completion-tcsh: eda-run gui command"
     comp_out=$(comp_tcsh_reply "eda-run spec")
     assert_contains "spectre" "$comp_out" "completion-tcsh: eda-run batch command"
+    comp_out=$(comp_tcsh_reply "install.sh env")
+    assert_contains "environment" "$comp_out" "completion-tcsh: install environment mode"
+    comp_out=$(comp_tcsh_reply "install.sh --dr")
+    assert_contains "--dry-run" "$comp_out" "completion-tcsh: install option prefix"
 
     if command -v tcsh >/dev/null 2>&1; then
         comp_load=$(tcsh -f -c "setenv EDA_ROOT '$ROOT'; source '$COMP_TCSH'; complete eda-run" 2>/dev/null)
         assert_contains "_eda_comp_helper" "$comp_load" "completion-tcsh: eda.tcsh rules"
         comp_load=$(tcsh -f -c "set prompt = '> '; setenv EDA_ROOT '$ROOT'; source '$ROOT/etc/profile.d/eda.csh'; complete eda-run" 2>/dev/null)
         assert_contains "_eda_comp_helper" "$comp_load" "completion-tcsh: registered by profile.d"
+        comp_load=$(tcsh -f -c "setenv EDA_ROOT '$ROOT'; source '$COMP_TCSH'; complete install.sh" 2>/dev/null)
+        assert_contains "_eda_comp_helper" "$comp_load" "completion-tcsh: install.sh rules"
     else
         echo "SKIP: tcsh not found"
     fi

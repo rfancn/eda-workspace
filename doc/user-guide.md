@@ -4,7 +4,7 @@
 
 ## 1. 环境准备
 
-LSF 环境变量由登录环境初始化（管理员可用 `install.sh` 或 `install.sh profile` 生成包含 EDA 与 LSF 初始化的 `/etc/profile.d/eda.sh|csh`）。加载软件前先确认：
+LSF 环境变量由登录环境初始化（管理员可用 `install.sh` 或 `install.sh environment` 生成包含 EDA 与 LSF 初始化的 `/etc/profile.d/eda.sh|csh`）。加载软件前先确认：
 
 ```sh
 command -v bsub
@@ -134,7 +134,7 @@ eda-run --memory 8 spectre input.scs
 - 本期不支持作业数组；需要回归数组时请直接使用 `bsub -J "name[1-100]"`。
 - Virtuoso、Verdi 等 GUI 应用（`EDA_JOB_TYPE=gui`）直接使用 `eda-run <command>` 在本地 ETX/X11 桌面启动（参见 §4.1）；`eda-submit` 会拒绝 GUI 应用上下文，`eda-interactive --` 会拦截 GUI 命令。
 - 内存请求默认由 Application Profile 的 `RES_REQ` 管理；`--memory N` 会按 G 为单位（只填数字，1G = 1000MB）换算后追加 `-R "rusage[mem=...]"` 覆盖该默认值（例：`--memory 8` → `rusage[mem=8000]`）。`--module` 用于加载软件 module，与内存无关。
-- 交互式 Bash 登录后自动启用 Tab 补全：命令位置补齐 `etc/apps.d` 声明的命令（如 `spectre`、`simv`）及 PATH 命令，选项名与 `--profile` / `--queue` 取值分别从 `bapp -l` / `bqueues` 补齐。非登录 shell 可手动 `. "$EDA_ROOT/etc/completions/eda.bash"`。
+- 交互式 Bash 登录后自动启用 Tab 补全：命令位置补齐 `etc/apps.d` 声明的命令（如 `spectre`、`simv`）及 PATH 命令，选项名与 `--profile` / `--queue` 取值分别从 `bapp -l` / `bqueues` 补齐；`install.sh` 的子命令（`full`、`package`、`environment`、`lsf-apps`、`add-firewall-rules`、`remove-firewall-rules`）与选项也支持补齐。非登录 shell 可手动 `. "$EDA_ROOT/etc/completions/eda.bash"`。
 - C Shell 用户需使用 tcsh（原生 bsd-csh 不支持可编程补全）：交互式 tcsh 登录后自动加载 `etc/completions/eda.tcsh`，补全行为与 Bash 一致；非登录 shell 可手动 `source "$EDA_ROOT/etc/completions/eda.tcsh"`。
 
 ## 4. 交互式计算
@@ -425,7 +425,7 @@ eda-run spectre input.scs
 
 ### LSF 环境变量未加载
 
-请确认登录脚本已初始化 LSF（管理员可用 `install.sh` 或 `install.sh profile` 生成合并脚本），再确认 `bsub` 可用：
+请确认登录脚本已初始化 LSF（管理员可用 `install.sh` 或 `install.sh environment` 生成合并脚本），再确认 `bsub` 可用：
 
 ```sh
 command -v bsub

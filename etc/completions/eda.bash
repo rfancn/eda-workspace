@@ -96,3 +96,44 @@ $(compgen -c -- "$cur")"
 }
 
 complete -o default -F _eda_run eda-run
+
+# install.sh 子命令与选项补全
+_eda_install() {
+    local cur prev i mode_seen=0
+    cur=${COMP_WORDS[COMP_CWORD]}
+    prev=
+    if [ "$COMP_CWORD" -gt 0 ]; then
+        prev=${COMP_WORDS[COMP_CWORD-1]}
+    fi
+
+    # 有值选项的取值交给默认文件补全
+    case "$prev" in
+        --prefix|--eda-root|--lsf-root)
+            return 0 ;;
+    esac
+
+    if [ "${cur#-}" != "$cur" ]; then
+        COMPREPLY=( $(compgen -W "--prefix --dry-run --eda-root --lsf-root --force -h --help" -- "$cur") )
+        return 0
+    fi
+
+    # 扫描是否已输入子命令（跳过选项及其值）
+    i=1
+    while [ "$i" -lt "$COMP_CWORD" ]; do
+        case "${COMP_WORDS[i]}" in
+            --prefix|--eda-root|--lsf-root)
+                i=$((i + 1)) ;;
+            -*)
+                ;;
+            *)
+                mode_seen=1 ;;
+        esac
+        i=$((i + 1))
+    done
+
+    if [ "$mode_seen" -eq 0 ]; then
+        COMPREPLY=( $(compgen -W "full package environment lsf-apps add-firewall-rules remove-firewall-rules" -- "$cur") )
+    fi
+}
+
+complete -o default -F _eda_install install.sh

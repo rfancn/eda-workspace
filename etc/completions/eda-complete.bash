@@ -71,7 +71,10 @@ if [ "${#COMP_WORDS[@]}" -eq 0 ] || [ -z "${COMP_WORDS[0]}" ]; then
     exit 0
 fi
 
-_eda_run
+case "${COMP_WORDS[0]##*/}" in
+    install.sh) _eda_install ;;
+    *) _eda_run ;;
+esac
 
 # 无命令候选时回退到文件名补全（对应 Bash 的 complete -o default）
 if [ "${#COMPREPLY[@]}" -eq 0 ]; then

@@ -65,7 +65,7 @@ sudo ./install.sh --prefix /shared/eda
 | --- | --- |
 | `full`（默认） | 安装/升级包 + 生成登录脚本 + 接入 LSF profiles |
 | `package` | 仅安装/升级包文件（非 root、无 LSF 的开发机） |
-| `profile` | 仅生成 `/etc/profile.d/eda.sh\|csh`（客户机、只读共享安装） |
+| `environment` | 仅生成登录环境（`/etc/profile.d/eda.sh\|csh` 及本地快照；客户机、只读共享安装） |
 | `lsf-apps` | 仅接入 LSF Application Profile（LSF 管理节点） |
 | `add-firewall-rules` | 在当前节点按节点角色添加 LSF firewalld 规则（交互式选择节点类型） |
 | `remove-firewall-rules` | 在当前节点按节点角色移除本工具添加的 LSF firewalld 规则 |
@@ -80,7 +80,7 @@ sudo ./install.sh --prefix /shared/eda
 | `--lsf-root DIR` | LSF 安装根目录，默认从 `LSF_ENVDIR` 推导，否则 `/opt/lsf` |
 | `--force` | 覆盖已有的 `etc/eda.conf` 和 `apps.d` 配置 |
 
-`--prefix`、`--eda-root`、`--lsf-root` 必须为绝对路径；安装脚本会折叠重复斜杠，并拒绝包含 `.` 或 `..` 的路径分量。生成脚本中使用的路径还限制为 `[A-Za-z0-9._/-]`，避免引号或命令替换注入。`profile` 模式固定写入 `/etc/profile.d`（RHEL 系默认位置），目录不存在时直接报错。`lsf-apps` 模式需要 LSF conf 写权限，详见 §5。
+`--prefix`、`--eda-root`、`--lsf-root` 必须为绝对路径；安装脚本会折叠重复斜杠，并拒绝包含 `.` 或 `..` 的路径分量。生成脚本中使用的路径还限制为 `[A-Za-z0-9._/-]`，避免引号或命令替换注入。`environment` 模式固定写入 `/etc/profile.d`（RHEL 系默认位置），目录不存在时直接报错。`lsf-apps` 模式需要 LSF conf 写权限，详见 §5。
 
 默认在安装完成后依次交互提示 `LSF_ROOT` 和 `EDA_ROOT`（回车沿用默认值）；stdin 非 TTY 时直接使用默认值，适合自动化。生成成功后，若存在 `/etc/profile.d/lsf.sh`、`lsf.csh`，会改名为 `.bak.<时间戳>` 停用，避免 LSF profile 被重复 source。
 
@@ -132,21 +132,21 @@ fi
 export EDA_ROOT
 
 # 以下文件为安装时复制的本地快照，登录阶段不访问 NFS
-_EDA_LOCAL_ROOT='/etc/profile.d/eda.d'
+_EDA_LOCAL_ENV_DIR='/etc/profile.d/eda.d'
 
 # LSF 环境（本地快照）
-if [ -r "$_EDA_LOCAL_ROOT/profile.lsf" ]; then
-    . "$_EDA_LOCAL_ROOT/profile.lsf"
+if [ -r "$_EDA_LOCAL_ENV_DIR/profile.lsf" ]; then
+    . "$_EDA_LOCAL_ENV_DIR/profile.lsf"
 fi
 
 # EDA 环境（本地快照）
-if [ -r "$_EDA_LOCAL_ROOT/etc/profile.d/eda.sh" ]; then
-    . "$_EDA_LOCAL_ROOT/etc/profile.d/eda.sh"
+if [ -r "$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.sh" ]; then
+    . "$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.sh"
 fi
-unset _EDA_LOCAL_ROOT
+unset _EDA_LOCAL_ENV_DIR
 ```
 
-C Shell 对应 `source "$EDA_ROOT/etc/profile.d/eda.csh"` 和 `/opt/lsf/conf/cshrc.lsf`。修改 `site/env.sh|csh`、LSF profile 或升级包后，需重新执行 `install.sh profile` 刷新本地快照。
+C Shell 对应 `source "$EDA_ROOT/etc/profile.d/eda.csh"` 和 `/opt/lsf/conf/cshrc.lsf`。修改 `site/env.sh|csh`、LSF profile 或升级包后，需重新执行 `install.sh environment` 刷新本地快照。
 
 部署后确认：
 
@@ -160,7 +160,7 @@ module avail cadence synopsys
 
 ### 3.1 Bash / POSIX Shell
 
-使用 `install.sh` 默认生成，或 `install.sh profile` 单独执行。手工部署时，需要自行创建本地快照目录（示例按 `/shared/eda`、`/opt/lsf` 替换）：
+使用 `install.sh` 默认生成，或 `install.sh environment` 单独执行。手工部署时，需要自行创建本地快照目录（示例按 `/shared/eda`、`/opt/lsf` 替换）：
 
 ```sh
 mkdir -p /etc/profile.d/eda.d/etc/profile.d /etc/profile.d/eda.d/etc/completions /etc/profile.d/eda.d/site
@@ -182,16 +182,16 @@ if [ -z "${EDA_ROOT:-}" ]; then
 fi
 export EDA_ROOT
 
-_EDA_LOCAL_ROOT='/etc/profile.d/eda.d'
+_EDA_LOCAL_ENV_DIR='/etc/profile.d/eda.d'
 
-if [ -r "$_EDA_LOCAL_ROOT/profile.lsf" ]; then
-    . "$_EDA_LOCAL_ROOT/profile.lsf"
+if [ -r "$_EDA_LOCAL_ENV_DIR/profile.lsf" ]; then
+    . "$_EDA_LOCAL_ENV_DIR/profile.lsf"
 fi
 
-if [ -r "$_EDA_LOCAL_ROOT/etc/profile.d/eda.sh" ]; then
-    . "$_EDA_LOCAL_ROOT/etc/profile.d/eda.sh"
+if [ -r "$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.sh" ]; then
+    . "$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.sh"
 fi
-unset _EDA_LOCAL_ROOT
+unset _EDA_LOCAL_ENV_DIR
 ```
 
 登录后确认：
@@ -212,16 +212,16 @@ module avail cadence synopsys
 if ( `id -u` != 0 ) then
 if ( ! $?EDA_ROOT ) setenv EDA_ROOT '/shared/eda'
 
-set _EDA_LOCAL_ROOT = '/etc/profile.d/eda.d'
+set _EDA_LOCAL_ENV_DIR = '/etc/profile.d/eda.d'
 
-if ( -r "$_EDA_LOCAL_ROOT/cshrc.lsf" ) then
-    source "$_EDA_LOCAL_ROOT/cshrc.lsf"
+if ( -r "$_EDA_LOCAL_ENV_DIR/cshrc.lsf" ) then
+    source "$_EDA_LOCAL_ENV_DIR/cshrc.lsf"
 endif
 
-if ( -r "$_EDA_LOCAL_ROOT/etc/profile.d/eda.csh" ) then
-    source "$_EDA_LOCAL_ROOT/etc/profile.d/eda.csh"
+if ( -r "$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.csh" ) then
+    source "$_EDA_LOCAL_ENV_DIR/etc/profile.d/eda.csh"
 endif
-unset _EDA_LOCAL_ROOT
+unset _EDA_LOCAL_ENV_DIR
 endif
 ```
 
@@ -624,7 +624,7 @@ if { ![info exists ::env(SNPSLMD_LICENSE_FILE)] } {
 - `EDA_CONFIG` 在 `eda/base` 中为条件设置（已存在则保留），`site/env` 可以覆盖它。
 - 非默认 `--prefix` 部署时，默认生成的脚本仅在 `EDA_ROOT` 未设置时将其设为安装前缀（已设置则保留）；手工部署或手工写 loader 时需自行 `export EDA_ROOT`。
 - 生成的脚本先 source `$LSF_ROOT/conf/profile.lsf|cshrc.lsf` 的本地快照，再 source 包内 EDA profile 的本地快照，因此 `site/env.sh|csh` 执行时 LSF 环境变量已就绪；`LSF_ROOT` 在生成快照时写入，站点无法通过 `site/env` 重定向，需使用 `--lsf-root`。
-- 生成的登录脚本从 `/etc/profile.d/eda.d/` 本地快照读取 LSF profile、包内 profile、`site/env` 与补全，登录阶段不访问 NFS/autofs；`site/env.sh|csh` 或其依赖的补全/LSF profile 变更后需重新执行 `install.sh profile` 同步快照。root 登录直接跳过初始化，需要时由普通用户或人工 source 本地快照文件。
+- 生成的登录脚本从 `/etc/profile.d/eda.d/` 本地快照读取 LSF profile、包内 profile、`site/env` 与补全，登录阶段不访问 NFS/autofs；`site/env.sh|csh` 或其依赖的补全/LSF profile 变更后需重新执行 `install.sh environment` 同步快照。root 登录直接跳过初始化，需要时由普通用户或人工 source 本地快照文件。
 
 ### 9.5 RHEL 系 C Shell 假设
 
@@ -651,7 +651,7 @@ if { ![info exists ::env(SNPSLMD_LICENSE_FILE)] } {
 - 升级前备份包属目录（至少 `bin/ lib/ modulefiles/ doc/ tests/`、`etc/lsf/`、`etc/profile.d/`），本项目不提供自动回滚机制。
 - `etc/lsf` 与 `etc/profile.d` 随包更新：如果上游重命名或删除了文件，目标端旧文件不会自动清理，需要手工删除。
 - 默认生成的脚本仅在 `EDA_ROOT` 未设置时将其设为安装前缀；非默认前缀部署时不要手工改回 `/shared/eda`。
-- 每次执行 `install.sh` 或 `install.sh profile` 都会重新生成 `/etc/profile.d/eda.sh|csh` 并刷新 `/etc/profile.d/eda.d/` 本地快照；修改 `site/env.sh|csh`、LSF profile 或补全脚本后也需重新执行以同步登录环境。如需修改 `LSF_ROOT`，重新运行并传入 `--lsf-root`（或交互输入）即可。
+- 每次执行 `install.sh` 或 `install.sh environment` 都会重新生成 `/etc/profile.d/eda.sh|csh` 并刷新 `/etc/profile.d/eda.d/` 本地快照；修改 `site/env.sh|csh`、LSF profile 或补全脚本后也需重新执行以同步登录环境。如需修改 `LSF_ROOT`，重新运行并传入 `--lsf-root`（或交互输入）即可。
 - LSF Application Profile 接入（默认启用）的校验与写入发生在文件复制与权限设置完成之后（最终语法校验之前）；其失败（rc 1）不代表主安装失败，主安装产物保留。
 - `lsb.applications` 的权限与属主在以 root 运行安装程序时被保留；新建文件权限为 `644`。
 - 安装脚本失败即报错退出，不会出现「安装完成」的假成功；`--dry-run` 会如实预览整体替换动作。

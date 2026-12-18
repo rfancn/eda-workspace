@@ -30,15 +30,15 @@ endif
 
 # 登录时读取的辅助文件根：默认 EDA_ROOT；生成的系统登录脚本会指向本地快照，
 # 避免登录阶段访问 NFS/autofs。
-if ( $?_EDA_LOCAL_ROOT ) then
-    set _eda_local_root = "$_EDA_LOCAL_ROOT"
+if ( $?_EDA_LOCAL_ENV_DIR ) then
+    set _eda_local_env_dir = "$_EDA_LOCAL_ENV_DIR"
 else
-    set _eda_local_root = "$EDA_ROOT"
+    set _eda_local_env_dir = "$EDA_ROOT"
 endif
 
 # 站点全局环境（license 服务器等），未创建时零影响
-if ( -r "$_eda_local_root/site/env.csh" ) then
-    source "$_eda_local_root/site/env.csh"
+if ( -r "$_eda_local_env_dir/site/env.csh" ) then
+    source "$_eda_local_env_dir/site/env.csh"
 endif
 
 if ( ! $?PATH ) then
@@ -54,8 +54,8 @@ endif
 
 # 交互 tcsh 的 Tab 补全（原生 bsd-csh 不支持 complete，自动跳过）
 if ( $?tcsh && $?prompt ) then
-    if ( -r "$_eda_local_root/etc/completions/eda.tcsh" ) then
-        source "$_eda_local_root/etc/completions/eda.tcsh"
+    if ( -r "$_eda_local_env_dir/etc/completions/eda.tcsh" ) then
+        source "$_eda_local_env_dir/etc/completions/eda.tcsh"
     endif
 endif
-unset _eda_local_root
+unset _eda_local_env_dir
