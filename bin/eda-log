@@ -104,6 +104,30 @@ done
 # Cadence 日志名为 adp_<...>.stdout / adp_<...>.stderr，目录由 asimenv.distributed logsDir 指定
 ADE_LOG=""
 if [ -z "$OUT" ]; then
+    # 优先从 Cadence DP 状态文件 ~/.adpState 读取 lbsId 对应的精确日志路径
+    ADP_STATE="${HOME:-}/.adpState"
+    ADP_KEY=outFile
+    if [ "$USE_ERR" -eq 1 ]; then
+        ADP_KEY=errFile
+    fi
+    if [ -r "$ADP_STATE" ]; then
+        _state_log=$(awk -v id="$JOBID" -v key="$ADP_KEY" '
+            index($0, "lbsId \"" id "\"") {
+                if (match($0, key " \"[^\"]*\"")) {
+                    s = substr($0, RSTART, RLENGTH)
+                    sub("^" key " \"", "", s)
+                    sub("\"$", "", s)
+                    print s
+                    exit
+                }
+            }
+        ' "$ADP_STATE")
+        if [ -n "$_state_log" ] && [ -r "$_state_log" ]; then
+            ADE_LOG=$_state_log
+        fi
+    fi
+
+    if [ -z "$ADE_LOG" ]; then
     ADE_JOB_NAME=$JOB_NAME_OVERRIDE
     if [ -z "$ADE_JOB_NAME" ] && command -v bjobs >/dev/null 2>&1; then
         ADE_JOB_NAME=$(bjobs -a -noheader -o "job_name" "$JOBID" 2>/dev/null | awk 'NR == 1 { print $1 }')
@@ -146,6 +170,7 @@ if [ -z "$OUT" ]; then
             _cand=$(_ade_find_log "." "$ADE_EXT" "")
             [ -n "$_cand" ] && ADE_LOG=$_cand
         fi
+    fi
     fi
     if [ -n "$ADE_LOG" ]; then
         if [ "$FOLLOW" -eq 1 ]; then

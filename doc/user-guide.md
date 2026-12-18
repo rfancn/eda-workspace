@@ -322,7 +322,7 @@ eda-hosts -l
 
 `eda-log` 在本地日志已命中且未指定 `-f` 时，直接读取文件快照，不访问 LSF，速度快且不依赖 `bjobs`。查看运行中作业的实时输出请用 `eda-log -f`（底层 `bpeek -f`）。LSF 的 `-o`/`-e` 日志只在作业结束后拷回，运行期间以 `bpeek` 为准。
 
-对于 Virtuoso/ADE 分布式处理提交的作业，`eda-log` 找不到 `$LOG_DIR/*.<JOBID>.out` 时会继续在 `$LOG_DIR` 和当前目录查找 Cadence 生成的 `adp_*.stdout` / `adp_*.stderr`，并通过 `bjobs -o job_name <JOBID>` 的作业名匹配对应文件；`-e` 选择 stderr，`-f` 使用 `tail -f` 跟踪，`--job-name NAME` 可显式指定 ADE 作业名。站点 `.cdsenv` 已把 `logsDir` 设为 `"."`，因此这些日志位于启动 Virtuoso 的工程目录。
+对于 Virtuoso/ADE 分布式处理提交的作业，`eda-log` 找不到 `$LOG_DIR/*.<JOBID>.out` 时会优先读取 `~/.adpState` 中该 LSF 作业（`lbsId`）记录的 `outFile` / `errFile` 精确路径；未命中时继续在 `$LOG_DIR` 和当前目录查找 Cadence 生成的 `adp_*.stdout` / `adp_*.stderr`，并通过 `bjobs -o job_name <JOBID>` 的作业名匹配对应文件。`-e` 选择 stderr，`-f` 使用 `tail -f` 跟踪，`--job-name NAME` 可显式指定 ADE 作业名。站点 `.cdsenv` 已把 `logsDir` 设为 `"."`，因此新提交的 ADE 日志位于启动 Virtuoso 的工程目录。
 
 `eda-cancel` 必须显式指定作业 ID，不提供不带参数的全量取消，避免误操作。
 

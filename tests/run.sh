@@ -1595,6 +1595,17 @@ ade_err=$(EDA_ROOT="$ROOT" PATH="$FAKEBIN:/usr/bin:/bin" "$ROOT/bin/eda-log" -e 
 assert_eq "ade-stderr" "$ade_err" "eda-log: ADE stderr option"
 ade_name=$(EDA_ROOT="$ROOT" PATH=/usr/bin:/bin "$ROOT/bin/eda-log" --job-name job001 -d "$TMP_ROOT/adetest" 55555 2>&1)
 assert_eq "ade-stdout" "$ade_name" "eda-log: ADE --job-name override"
+
+mkdir -p "$TMP_ROOT/adehome"
+printf 'state-stdout\n' > "$TMP_ROOT/adp_state.out"
+printf 'state-stderr\n' > "$TMP_ROOT/adp_state.err"
+cat > "$TMP_ROOT/adehome/.adpState" <<EOF
+__179 (nil finishTime 180 lbsId "77777" outFile "$TMP_ROOT/adp_state.out" errFile "$TMP_ROOT/adp_state.err" name job)
+EOF
+state_out=$(HOME="$TMP_ROOT/adehome" EDA_ROOT="$ROOT" PATH=/usr/bin:/bin "$ROOT/bin/eda-log" 77777 2>&1)
+assert_eq "state-stdout" "$state_out" "eda-log: ADE .adpState stdout lookup"
+state_err=$(HOME="$TMP_ROOT/adehome" EDA_ROOT="$ROOT" PATH=/usr/bin:/bin "$ROOT/bin/eda-log" -e 77777 2>&1)
+assert_eq "state-stderr" "$state_err" "eda-log: ADE .adpState stderr lookup"
 rm -f "$FAKEBIN/bjobs"
 
 # 21. 内存显示：bapp 可用读真实值，不可用指路
