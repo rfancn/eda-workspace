@@ -29,6 +29,7 @@
 
 ### Fixed
 
+- Virtuoso 模块在未加载 MMSIM/Spectre 时自动加载默认 Spectre（`cadence/spectre/20.10.073-isr1`），修复 ADE 仿真报 `spectre executable is not found in PATH`
 - 防火墙 rich rule 源地址网段由 `/32` 改为 `/24`（覆盖同网段节点）
 - `etc/apps.d` 默认 module 统一指向实际存在的版本（Spectre 20.10.073-isr1、VCS T-2022.06、Verdi N-2017.12-SP2、Virtuoso IC06.18.140），修复自动加载与 `eda-apps` 默认版本失效
 - `modulefiles/eda/base` 软件根目录回退改为 `/shared/cad`，所有软件 Modulefile 同步修正，避免指向不存在的 `/shared/eda/software`

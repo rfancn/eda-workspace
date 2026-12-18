@@ -12,6 +12,11 @@ module load eda/base
 # 厂商环境统一加载
 module load eda/vendor/cadence
 
+# ADE 仿真依赖 Spectre；未加载 MMSIM/Spectre 时自动加载默认版本
+if { ![info exists ::env(MMSIMHOME)] } {
+    module load cadence/spectre/20.10.073-isr1
+}
+
 # 软件安装根目录（优先使用环境变量）
 if { [info exists ::env(EDA_SOFTWARE_ROOT)] } {
     set eda_sw $::env(EDA_SOFTWARE_ROOT)

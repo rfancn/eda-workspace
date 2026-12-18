@@ -1801,6 +1801,7 @@ EOF
     assert_contains "SETENV CDS_LSF_MODE=1" "$virt_out" "virtuoso: LSF mode"
     assert_contains "SETENV CDS_DEFAULT_QUEUE=eda_virtuoso" "$virt_out" "virtuoso: default queue"
     assert_contains "SETENV CDS_DEFAULT_NCPUS=4" "$virt_out" "virtuoso: default ncpus"
+    assert_contains "module load cadence/spectre/20.10.073-isr1" "$(cat "$ROOT/modulefiles/cadence/virtuoso/ic06.18.140")" "virtuoso: auto-loads default spectre"
 else
     echo "SKIP: tclsh not found (eda/base checks)"
 fi
