@@ -1,9 +1,9 @@
-"Analog Artist Simulation Environment Defaults (site)"
-
+; Analog Artist Simulation Environment Defaults (site)
 ; 站点默认：ADE 仿真自动提交到 LSF 计算节点，用户无需修改界面设置
-asimenv.startup hostMode string "distributed" nil
-asimenv.distributed autoJobSubmit boolean t nil
-asimenv.distributed queueName string "normal" nil
-asimenv.distributed lsfNoOfProcessors string "4" nil
-asimenv.distributed selectLsfNoOfProcessors boolean t nil
-asimenv.distributed remoteShell string "ssh" nil
+; 格式：tool[.section] varName type value
+asimenv.startup hostMode string "distributed"
+asimenv.distributed autoJobSubmit boolean t
+asimenv.distributed queueName string "normal"
+asimenv.distributed lsfNoOfProcessors string "4"
+asimenv.distributed selectLsfNoOfProcessors boolean t
+asimenv.distributed remoteShell string "ssh"

@@ -215,15 +215,15 @@ Virtuoso GUI 本身仍运行在登录节点的 ETX/X11 桌面；ADE 中触发的
 | `site/cadence/cdssetup/.cdsenv` | ADE（`asimenv`）站点默认环境值 |
 | `site/cadence/cdssetup/csfLookupConfig` | 告诉 Cadence 通过 CSF 机制查找 `.cdsenv`（内容为 `INCLUDE .cdsenv`） |
 
-`site/cadence/cdssetup/.cdsenv` 默认内容：
+`site/cadence/cdssetup/.cdsenv` 默认内容（格式为 `tool[.section] varName type value`，4 列）：
 
 ```text
-asimenv.startup hostMode string "distributed" nil
-asimenv.distributed autoJobSubmit boolean t nil
-asimenv.distributed queueName string "normal" nil
-asimenv.distributed lsfNoOfProcessors string "4" nil
-asimenv.distributed selectLsfNoOfProcessors boolean t nil
-asimenv.distributed remoteShell string "ssh" nil
+asimenv.startup hostMode string "distributed"
+asimenv.distributed autoJobSubmit boolean t
+asimenv.distributed queueName string "normal"
+asimenv.distributed lsfNoOfProcessors string "4"
+asimenv.distributed selectLsfNoOfProcessors boolean t
+asimenv.distributed remoteShell string "ssh"
 ```
 
 | 配置项 | 含义 |
