@@ -9,8 +9,8 @@ module-whatis "Synopsys SpyGlass 2017.12-SP2"
 # 依赖基础环境
 module load eda/base
 
-# 厂商 license 统一加载
-module load eda/license/synopsys
+# 厂商环境统一加载
+module load eda/vendor/synopsys
 
 # 软件安装根目录（优先使用环境变量）
 if { [info exists ::env(EDA_SOFTWARE_ROOT)] } {

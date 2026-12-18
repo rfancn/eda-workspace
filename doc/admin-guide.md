@@ -262,8 +262,8 @@ module load cadence/spectre/23.1
 
 | Modulefile | 用途 |
 | --- | --- |
-| `eda/base` | 设置 EDA 全局环境变量和命令 PATH，不加载 LSF |
-| `eda/license/{cadence,mentor,synopsys}` | 各厂商 license 环境变量 |
+| `eda/base` | 设置跨厂商 EDA 全局环境变量和命令 PATH，不加载 LSF |
+| `eda/vendor/{cadence,mentor,synopsys}` | 各厂商 license 默认值与厂商通用环境变量（如 Cadence `CDS_*`） |
 | `cadence/*` | Spectre、Virtuoso、Innovus、QRC、Quantus、Xcelium、vManager |
 | `synopsys/*` | VCS/VCS-MX、Verdi、DC、Formality、FPGA、HSPICE、ICC/ICC2、IDQ、LC、PrimeTime、PrimePower、SiliconSmart、SpyGlass、StarRC、TXS、WV、XA |
 | `mentor/*` / `atec/*` | AFS、Calibre、Tessent / ATEC |
@@ -618,6 +618,8 @@ setenv MY_SITE_OPT $env(EDA_SOFTWARE_ROOT)/cadence/site-extra
 > 继承包内定义只能使用绝对路径 `source`。
 
 ### 9.3 license 变量条件设置
+
+license 与厂商通用环境变量按**厂商**划分（`eda/vendor/{cadence,mentor,synopsys}`），各应用 Modulefile 只需 `module load eda/vendor/<vendor>`。`modulefiles/eda/vendor/` 中的文件属于包属内容，只保留可被覆盖的默认值；站点实际的 license 服务器地址与 license 文件路径应写入 `site/env.sh` 和 `site/env.csh`（登录时在 `module load` 之前加载，且同属 `site/` 层，升级不会被覆盖）。
 
 后续在包 Modulefile 中新增 license 变量时，必须使用条件写法：
 

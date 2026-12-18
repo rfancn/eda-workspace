@@ -1,0 +1,14 @@
+#%Module1.0
+
+proc ModulesHelp { } {
+    puts stderr "Synopsys Vendor Environment"
+}
+
+module-whatis "Synopsys Vendor Environment"
+
+conflict eda/vendor/synopsys
+
+# 包内 license 默认值仅在用户/站点未设置时生效（站点 license 配置建议放 site/env.sh|csh）
+if { ![info exists ::env(SNPSLMD_LICENSE_FILE)] } {
+    setenv SNPSLMD_LICENSE_FILE 27000@192.168.20.120
+}

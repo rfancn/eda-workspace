@@ -10,6 +10,8 @@
 - `eda-run` 按应用配置自动分派 GUI 应用：`EDA_JOB_TYPE=gui` 时在本地 ETX/X11 桌面启动（原 `eda-gui` 已合并并删除），自动解析应用/默认 module，`DISPLAY` 未设置时自动探测当前用户的 ETX 会话显示，`--dry-run` 打印本地启动计划；GUI 路径静默忽略 LSF 专有选项
 - 新增 SimVision GUI 应用：`etc/apps.d/simvision.conf`（`EDA_JOB_TYPE=gui`）、`modulefiles/cadence/simvision/20.09.004` 与 LSF Application Profile `simvision`，可通过 `eda-run simvision` 启动
 - IMC 纳入 vManager GUI 应用：`etc/apps.d/vmanager.conf` 的 `EDA_APP_COMMANDS` 增加 `imc`，`eda-run imc` 自动加载 `cadence/vmanager/22.09.001` 并在本地 ETX/X11 启动
+- 站点 license 配置抽取到 `site/env.sh|csh`（Cadence / Synopsys / Mentor 厂商变量）
+- 新增厂商级模块 `eda/vendor/{cadence,mentor,synopsys}`（合并 license 默认值与厂商通用环境），替代原 `eda/license/*`；Cadence 通用 `CDS_*` 变量从 `eda/base` 移入厂商模块，Virtuoso 专属 LSF 变量（`CDS_LSF_MODE`、`CDS_DEFAULT_QUEUE`、`CDS_DEFAULT_NCPUS`）移入 virtuoso modulefile
 - 基于最新 `modulefiles/` 补齐全部 EDA 应用：同步 Cadence/Synopsys/Mentor/ATEC 各版本 Modulefile，新增全部 29 个应用的 `etc/apps.d/<app>.conf`（默认 CPU=2、默认 module 与命令映射）及对应 LSF Application Profile
 - 测试覆盖全部应用与 `EDA_APP_COMMANDS`：逐个验证 `eda-apps` / `eda-info` / `eda-resources` / `eda-run` / `eda-interactive`（含 GUI 拦截、自动加载 module、--module 覆盖）及 modulefile 软件根目录回退
 - `install.sh add-firewall-rules` / `remove-firewall-rules`：按当前节点角色（master / client / compute，交互式选择）配置或移除 firewalld rich rules；优先从 `lsf.conf` 与 `lsf.cluster.*` 解析节点和端口信息，缺失时交互式提示输入；支持 `--dry-run`，幂等增删并按需放行 LIM/RES/sbatchd/查询端口、RES 动态端口及 NIOS 端口

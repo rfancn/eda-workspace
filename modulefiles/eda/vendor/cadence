@@ -1,0 +1,27 @@
+#%Module1.0
+
+proc ModulesHelp { } {
+    puts stderr "Cadence Vendor Environment"
+}
+
+module-whatis "Cadence Vendor Environment"
+
+conflict eda/vendor/cadence
+
+# license 文件根目录（可由站点环境覆盖；站点 license 配置建议放 site/env.sh|csh）
+if { [info exists ::env(EDA_LICENSE_ROOT)] } {
+    set lic_root $::env(EDA_LICENSE_ROOT)
+} else {
+    set lic_root /local/CAD/license
+}
+
+# 包内 license 默认值仅在用户/站点未设置时生效
+if { ![info exists ::env(LM_LICENSE_FILE)] } {
+    setenv LM_LICENSE_FILE $lic_root/cadence_20201210.dat:27770@192.168.2.13:27006@192.168.20.120:5995@192.168.20.120:27005@192.168.20.120:59001@192.168.20.120
+}
+
+# Cadence 厂商通用环境变量（所有 Cadence 应用共享）
+setenv CDS_AUTO_64BIT                 ALL
+setenv CDS_LOG_VERSION                pid
+setenv CLS_CDSD_COMPATIBILITY_LOCKING NO
+setenv DD_DONT_DO_OS_LOCKS            SET

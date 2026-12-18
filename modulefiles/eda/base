@@ -28,8 +28,3 @@ if { ![info exists ::env(EDA_CONFIG)] } {
 if { ![info exists ::env(EDA_SOFTWARE_ROOT)] } {
     setenv EDA_SOFTWARE_ROOT /shared/cad
 }
-
-setenv CDS_AUTO_64BIT                 ALL
-setenv CDS_LOG_VERSION                pid
-setenv CLS_CDSD_COMPATIBILITY_LOCKING NO
-setenv DD_DONT_DO_OS_LOCKS            SET

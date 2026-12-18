@@ -152,6 +152,7 @@ if command -v tclsh >/dev/null 2>&1; then
     cat > "$sw_harness" <<'EOF'
 proc module-whatis {args} {}
 proc module {args} {}
+proc conflict {args} {}
 proc prepend-path {var val} { puts "PREPEND $var=$val" }
 proc setenv {var val} { puts "SETENV $var=$val" }
 source [lindex $argv 0]
@@ -1727,6 +1728,7 @@ if command -v tclsh >/dev/null 2>&1; then
     cat > "$base_harness" <<'EOF'
 proc module-whatis {args} {}
 proc module {args} {}
+proc conflict {args} {}
 proc prepend-path {var val} { puts "PREPEND $var=$val" }
 proc setenv {var val} {
     puts "SETENV $var=$val"
@@ -1774,6 +1776,31 @@ EOF
         *"SETENV EDA_CONFIG"*) fail "eda/base: preset EDA_CONFIG not overwritten" ;;
         *) pass "eda/base: preset EDA_CONFIG not overwritten" ;;
     esac
+
+    # eda/base 不再包含 Cadence 专用变量
+    case "$base_default" in
+        *"CDS_AUTO_64BIT"*|*"CLS_CDSD_COMPATIBILITY_LOCKING"*|*"DD_DONT_DO_OS_LOCKS"*|*"CDS_LSF_MODE"*)
+            fail "eda/base: no vendor-specific CDS env" ;;
+        *) pass "eda/base: no vendor-specific CDS env" ;;
+    esac
+
+    # Cadence 厂商环境模块
+    vendor_out=$(tclsh "$base_harness" "$ROOT/modulefiles/eda/vendor/cadence")
+    assert_contains "SETENV CDS_AUTO_64BIT=ALL" "$vendor_out" "eda/vendor/cadence: auto 64bit"
+    assert_contains "SETENV CDS_LOG_VERSION=pid" "$vendor_out" "eda/vendor/cadence: log version"
+    assert_contains "SETENV CLS_CDSD_COMPATIBILITY_LOCKING=NO" "$vendor_out" "eda/vendor/cadence: compatibility locking"
+    assert_contains "SETENV DD_DONT_DO_OS_LOCKS=SET" "$vendor_out" "eda/vendor/cadence: os locks"
+    vendor_lic_preset=$(LM_LICENSE_FILE=custom@lic tclsh "$base_harness" "$ROOT/modulefiles/eda/vendor/cadence")
+    case "$vendor_lic_preset" in
+        *"SETENV LM_LICENSE_FILE"*) fail "eda/vendor/cadence: preset license preserved" ;;
+        *) pass "eda/vendor/cadence: preset license preserved" ;;
+    esac
+
+    # Virtuoso 专属 LSF 提交变量
+    virt_out=$(EDA_ROOT=/shared/eda EDA_SOFTWARE_ROOT=/opt/sw tclsh "$base_harness" "$ROOT/modulefiles/cadence/virtuoso/ic06.18.140")
+    assert_contains "SETENV CDS_LSF_MODE=1" "$virt_out" "virtuoso: LSF mode"
+    assert_contains "SETENV CDS_DEFAULT_QUEUE=eda_virtuoso" "$virt_out" "virtuoso: default queue"
+    assert_contains "SETENV CDS_DEFAULT_NCPUS=4" "$virt_out" "virtuoso: default ncpus"
 else
     echo "SKIP: tclsh not found (eda/base checks)"
 fi

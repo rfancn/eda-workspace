@@ -9,8 +9,8 @@ module-whatis "Cadence Virtuoso IC06.18.140"
 # 依赖基础环境
 module load eda/base
 
-# 厂商 license 统一加载
-module load eda/license/cadence
+# 厂商环境统一加载
+module load eda/vendor/cadence
 
 # 软件安装根目录（优先使用环境变量）
 if { [info exists ::env(EDA_SOFTWARE_ROOT)] } {
@@ -30,14 +30,16 @@ setenv CDSHOME $app_root
 setenv IC_INST_DIR $app_root
 setenv CDS $app_root
 setenv OA_HOME $app_root/oa_v22.60.043
-setenv CDS_AUTO_64BIT ALL
-setenv CLS_CDSD_COMPATIBILITY_LOCKING NO
-setenv DD_DONT_DO_OS_LOCKS SET
 setenv CDS_Netlisting_Mode Analog
-setenv CDS_LOG_VERSION pid
 if { [info exists ::env(HOME)] } {
     setenv CDS_LOG_PATH $::env(HOME)/logfile
 }
+# 强制 Virtuoso 使用 LSF 提交作业
+setenv CDS_LSF_MODE 1
+# 指定默认提交到的 LSF 队列
+setenv CDS_DEFAULT_QUEUE "eda_virtuoso"
+# 指定默认申请的 CPU 核心数
+setenv CDS_DEFAULT_NCPUS 4
 setenv SHLIB_PATH /usr/lib:/lib:/usr/lib/X11:$app_root/tools/lib:$app_root/tools/verilog/lib:$app_root/tools/leapfrog/lib
 prepend-path LD_LIBRARY_PATH $app_root/tools/lib
 

@@ -1,0 +1,21 @@
+#%Module1.0
+
+proc ModulesHelp { } {
+    puts stderr "Mentor Vendor Environment"
+}
+
+module-whatis "Mentor Vendor Environment"
+
+conflict eda/vendor/mentor
+
+# license 文件根目录（可由站点环境覆盖；站点 license 配置建议放 site/env.sh|csh）
+if { [info exists ::env(EDA_LICENSE_ROOT)] } {
+    set lic_root $::env(EDA_LICENSE_ROOT)
+} else {
+    set lic_root /CAD/License
+}
+
+# 包内 license 默认值仅在用户/站点未设置时生效
+if { ![info exists ::env(MGLS_LICENSE_FILE)] } {
+    setenv MGLS_LICENSE_FILE $lic_root/mentor_Linux180.dat
+}
